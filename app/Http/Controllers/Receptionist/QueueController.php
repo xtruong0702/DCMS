@@ -16,7 +16,10 @@ class QueueController extends Controller
         $doctors = Doctor::with('user')->get();
 
         $query = Appointment::with(['patient', 'doctor.user', 'service', 'invoice'])
-            ->whereDate('appointment_time', today());
+            ->where(function ($q) {
+                $q->whereDate('appointment_time', today())
+                  ->orWhereIn('status', ['waiting', 'in_progress']);
+            });
 
         if ($doctorId) {
             $query->where('doctor_id', $doctorId);

@@ -23,13 +23,16 @@ class DoctorController extends Controller
             ->whereDate('date', today())
             ->get();
 
-        // Thống kê lịch khám hôm nay (của bác sĩ này hoặc khách chờ khám chưa phân bác sĩ)
+        // Thống kê lịch khám hôm nay + tất cả bệnh nhân đang chờ (waiting) / đang khám (in_progress)
         $todayAppointments = Appointment::with(['patient', 'service'])
             ->where(function ($q) use ($doctorId) {
                 $q->where('doctor_id', $doctorId)
                   ->orWhereNull('doctor_id');
             })
-            ->whereDate('appointment_time', today())
+            ->where(function ($q) {
+                $q->whereDate('appointment_time', today())
+                  ->orWhereIn('status', ['waiting', 'in_progress']);
+            })
             ->orderBy('appointment_time', 'ASC')
             ->get();
 
@@ -37,8 +40,9 @@ class DoctorController extends Controller
         $completedCount = $todayAppointments->where('status', 'completed')->count();
         $totalToday = $todayAppointments->count();
 
-        // Lấy ca đang khám (nếu có)
-        $inProgress = $todayAppointments->where('status', 'in_progress')->first();
+        // Lấy ca đang khám (ưu tiên ca đã gán cho bác sĩ này)
+        $inProgress = $todayAppointments->where('status', 'in_progress')->where('doctor_id', $doctorId)->first()
+            ?? $todayAppointments->where('status', 'in_progress')->first();
 
         // Danh sách đang chờ khám (ưu tiên theo giờ hẹn)
         $waitingList = $todayAppointments->where('status', 'waiting');

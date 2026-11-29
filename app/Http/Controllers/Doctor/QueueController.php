@@ -18,24 +18,29 @@ class QueueController extends Controller
 
         $doctorId = $doctor->id;
 
-        // Bệnh nhân đang khám
+        // Bệnh nhân đang khám (hiển thị mọi ca đang in_progress của bác sĩ này, kể cả check-in sớm)
         $inProgressAppointment = Appointment::with(['patient', 'service'])
             ->where('doctor_id', $doctorId)
-            ->whereDate('appointment_time', today())
             ->where('status', 'in_progress')
+            ->orderBy('updated_at', 'desc')
             ->first();
 
-        // Danh sách đang chờ vào khám (status = waiting)
+        // Danh sách đang chờ vào khám (status = waiting: của bác sĩ này hoặc chưa phân bác sĩ, không giới hạn chỉ ngày hôm nay)
         $waitingList = Appointment::with(['patient', 'service'])
-            ->where('doctor_id', $doctorId)
-            ->whereDate('appointment_time', today())
+            ->where(function ($q) use ($doctorId) {
+                $q->where('doctor_id', $doctorId)
+                  ->orWhereNull('doctor_id');
+            })
             ->where('status', 'waiting')
             ->orderBy('appointment_time', 'asc')
             ->get();
 
         // Các lịch đã xác nhận trong ngày nhưng chưa check-in
         $confirmedList = Appointment::with(['patient', 'service'])
-            ->where('doctor_id', $doctorId)
+            ->where(function ($q) use ($doctorId) {
+                $q->where('doctor_id', $doctorId)
+                  ->orWhereNull('doctor_id');
+            })
             ->whereDate('appointment_time', today())
             ->whereIn('status', ['confirmed', 'pending'])
             ->orderBy('appointment_time', 'asc')
@@ -44,8 +49,11 @@ class QueueController extends Controller
         // Các ca đã hoàn thành trong ngày
         $completedList = Appointment::with(['patient', 'service'])
             ->where('doctor_id', $doctorId)
-            ->whereDate('appointment_time', today())
             ->where('status', 'completed')
+            ->where(function ($q) {
+                $q->whereDate('appointment_time', today())
+                  ->orWhereDate('updated_at', today());
+            })
             ->orderBy('updated_at', 'desc')
             ->get();
 
