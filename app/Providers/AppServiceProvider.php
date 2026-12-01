@@ -65,25 +65,41 @@ class AppServiceProvider extends ServiceProvider
             URL::forceScheme('https');
         }
 
-        // Tự động nạp dữ liệu phòng khám (Bác sĩ, Admin, Lễ tân, Bệnh nhân mẫu) CHỈ KHI database trống hoàn toàn
+        // Tự động đảm bảo file SQLite tồn tại, chạy các migration còn thiếu và chỉ seed khi DB trống hoàn toàn
         if (!$this->app->runningInConsole() && !$this->app->environment('testing')) {
             try {
+                if (config('database.default') === 'sqlite') {
+                    $sqlitePath = (string) config('database.connections.sqlite.database', '');
+                    if ($sqlitePath !== '' && $sqlitePath !== ':memory:') {
+                        if (!str_starts_with($sqlitePath, '/') && !preg_match('/^[A-Za-z]:[\\\\\/]/', $sqlitePath)) {
+                            $sqlitePath = base_path($sqlitePath);
+                            config(['database.connections.sqlite.database' => $sqlitePath]);
+                        }
+                        if (!file_exists($sqlitePath)) {
+                            @mkdir(dirname($sqlitePath), 0755, true);
+                            @touch($sqlitePath);
+                            \Illuminate\Support\Facades\DB::purge('sqlite');
+                        }
+                    }
+                }
+
+                $migrationFiles = glob(database_path('migrations/*.php')) ?: [];
+                sort($migrationFiles);
+                $bootstrapCacheKey = 'dcms_auto_migrated_' . md5(implode('|', array_map('basename', $migrationFiles)));
+
                 $alreadyBootstrapped = false;
                 try {
-                    $alreadyBootstrapped = (bool) \Illuminate\Support\Facades\Cache::get('dcms_auto_seeded_v2');
+                    $alreadyBootstrapped = (bool) \Illuminate\Support\Facades\Cache::get($bootstrapCacheKey);
                 } catch (\Throwable $cacheException) {
                     $alreadyBootstrapped = false;
                 }
 
                 if (!$alreadyBootstrapped) {
+                    // Luôn chạy các migration còn thiếu (an toàn & idempotent trên DB đã có dữ liệu)
+                    \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+
                     $hasUsersTable = \Illuminate\Support\Facades\Schema::hasTable('users');
                     $hasDoctorsTable = \Illuminate\Support\Facades\Schema::hasTable('doctors');
-
-                    if (!$hasUsersTable || !$hasDoctorsTable) {
-                        \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-                        $hasUsersTable = \Illuminate\Support\Facades\Schema::hasTable('users');
-                        $hasDoctorsTable = \Illuminate\Support\Facades\Schema::hasTable('doctors');
-                    }
 
                     // Chỉ seed khi cả bảng users lẫn doctors đều rỗng để KHÔNG BAO GIỜ ghi đè DB đã có dữ liệu
                     if ($hasUsersTable && $hasDoctorsTable && \App\Models\User::count() === 0 && \App\Models\Doctor::count() === 0) {
@@ -92,14 +108,14 @@ class AppServiceProvider extends ServiceProvider
 
                     if ($hasUsersTable && \App\Models\User::count() > 0) {
                         try {
-                            \Illuminate\Support\Facades\Cache::put('dcms_auto_seeded_v2', true, now()->addDay());
+                            \Illuminate\Support\Facades\Cache::put($bootstrapCacheKey, true, now()->addDay());
                         } catch (\Throwable $cacheException) {
                             // Bỏ qua nếu bảng cache chưa sẵn sàng
                         }
                     }
                 }
             } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('Auto-seed skipped: ' . $e->getMessage());
+                \Illuminate\Support\Facades\Log::warning('Auto-bootstrap skipped: ' . $e->getMessage());
             }
         }
     }

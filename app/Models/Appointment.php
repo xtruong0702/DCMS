@@ -22,10 +22,15 @@ class Appointment extends Model
             && $start->copy()->addMinutes($duration)->lte($start->copy()->setTime(20, 0));
     }
 
-    public static function hasPatientOverlap(int $patientId, \Carbon\Carbon $start, int $duration): bool
-    {
+    public static function hasPatientOverlap(
+        int $patientId,
+        \Carbon\Carbon $start,
+        int $duration,
+        ?int $ignoreAppointmentId = null
+    ): bool {
         $end = $start->copy()->addMinutes($duration);
         return self::where('patient_id', $patientId)
+            ->when($ignoreAppointmentId, fn ($q) => $q->where('id', '!=', $ignoreAppointmentId))
             ->whereDate('appointment_time', $start->toDateString())
             ->whereIn('status', self::ACTIVE_STATUSES)
             ->where('appointment_time', '<', $end)
