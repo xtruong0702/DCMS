@@ -58,6 +58,11 @@ class ProfileController extends Controller
                 'password' => 'Quản trị viên không thể tự xóa tài khoản đang đăng nhập.',
             ], 'userDeletion');
         }
+        if ($user->doctor?->hasClinicalHistory()) {
+            return back()->withErrors([
+                'password' => 'Tài khoản bác sĩ có lịch sử khám hoặc lịch trực. Vui lòng liên hệ quản trị viên.',
+            ], 'userDeletion');
+        }
 
         Auth::logout();
 

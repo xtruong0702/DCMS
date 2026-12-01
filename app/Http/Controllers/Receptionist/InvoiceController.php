@@ -403,7 +403,9 @@ class InvoiceController extends Controller
     public function pay(Request $request, Invoice $invoice)
     {
         $request->validate([
-            'payment_method' => 'required|string',
+            'payment_method' => ['required', 'string', \Illuminate\Validation\Rule::in([
+                'Chuyển khoản (VietQR)', 'Tiền mặt', 'Thẻ POS', 'cash', 'bank_transfer', 'pos',
+            ])],
             'amount' => 'required|numeric|min:0|decimal:0,2',
         ]);
 

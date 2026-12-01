@@ -25,7 +25,7 @@ class SystemSettingController extends Controller
             'vat_percentage' => 'nullable|numeric|min:0|max:100',
             'currency_unit' => 'nullable|string|max:20',
             'bank_id' => 'nullable|string|max:20',
-            'bank_account_no' => 'nullable|string|max:50',
+            'bank_account_no' => 'nullable|string|max:50|regex:/^[0-9]+$/D',
             'bank_account_name' => 'nullable|string|max:150',
         ]);
 

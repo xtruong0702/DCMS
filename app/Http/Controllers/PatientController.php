@@ -124,7 +124,13 @@ class PatientController extends Controller
             return back()->with('error', 'Không thể hủy lịch hẹn đã quá thời gian khám.');
         }
 
-        $appointment->update(['status' => 'cancelled']);
+        $cancelled = Appointment::whereKey($appointment->id)
+            ->whereIn('status', Appointment::ADVANCE_STATUSES)
+            ->where('appointment_time', '>=', now())
+            ->update(['status' => 'cancelled']);
+        if (!$cancelled) {
+            return back()->with('error', 'Lịch hẹn đã thay đổi trạng thái hoặc quá giờ khám.');
+        }
 
         return back()->with('success', 'Đã hủy lịch hẹn thành công.');
     }
@@ -204,7 +210,7 @@ class PatientController extends Controller
         }
 
         $paidAmount = (float) $invoice->payments()->where('status', 'completed')->sum('amount');
-        $remainingAmount = max(0, (float) $invoice->final_amount - $paidAmount);
+        $remainingAmount = $invoice->status === 'cancelled' ? 0 : max(0, (float) $invoice->final_amount - $paidAmount);
 
         return response()->json([
             'success' => true,

@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\InvoiceDetail;
 use App\Models\Medicine;
+use App\Models\PrescriptionDetail;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class MedicineController extends Controller
 {
@@ -116,7 +119,19 @@ class MedicineController extends Controller
 
     public function destroy(Medicine $medicine)
     {
-        $medicine->delete();
+        $deleted = DB::transaction(function () use ($medicine) {
+            $medicine = Medicine::whereKey($medicine->id)->lockForUpdate()->firstOrFail();
+            if (InvoiceDetail::where('medicine_id', $medicine->id)->exists()
+                || PrescriptionDetail::where('medicine_id', $medicine->id)->exists()) {
+                return false;
+            }
+
+            return $medicine->delete();
+        });
+        if (!$deleted) {
+            return redirect()->route('admin.medicines.index')->with('error', 'Không thể xóa thuốc đã có trong hóa đơn hoặc đơn thuốc.');
+        }
+
         return redirect()->route('admin.medicines.index')->with('success', 'Đã xóa thuốc khỏi kho!');
     }
 }

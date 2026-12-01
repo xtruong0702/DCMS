@@ -37,17 +37,25 @@ class ReportController extends Controller
         $startDate = Carbon::create($year, $month, 1)->startOfMonth();
         $endDate = Carbon::create($year, $month, 1)->endOfMonth();
 
-        // 1. Lấy các hóa đơn đã thanh toán trong tháng kèm chi tiết để tách Doanh thu Dịch vụ & Thuốc
-        $paidInvoices = Invoice::with(['details', 'payments', 'appointment.doctor.user'])
-            ->where('status', 'paid')
-            ->whereBetween('created_at', [$startDate, $endDate])
-            ->get();
+        $receiptsInPeriod = fn ($query) => $query->where('status', 'completed')
+            ->whereBetween('created_at', [$startDate, $endDate]);
+        $collectedInvoices = Invoice::with(['details', 'appointment.doctor.user'])
+            ->whereHas('payments', $receiptsInPeriod)
+            ->withSum(['payments as collected_in_period' => $receiptsInPeriod], 'amount')->get();
+        $settledInvoices = Invoice::where('status', 'paid')
+            ->where(function ($query) use ($receiptsInPeriod, $startDate, $endDate) {
+                $query->where(fn ($invoice) => $invoice->whereHas('payments', $receiptsInPeriod)
+                    ->whereDoesntHave('payments', fn ($payment) => $payment->where('status', 'completed')
+                        ->where('created_at', '>', $endDate)))
+                    ->orWhere(fn ($invoice) => $invoice->where('final_amount', 0)
+                        ->whereBetween('created_at', [$startDate, $endDate]));
+            });
 
         $dailyRevenue = $this->dailyReceipts($startDate, $endDate);
         $totalRevenue = $dailyRevenue->sum('total');
         $totalVat = $dailyRevenue->sum('vat_total');
-        $totalDiscount = $paidInvoices->sum('discount');
-        $paidInvoiceCount = $paidInvoices->count();
+        $totalDiscount = (clone $settledInvoices)->sum('discount');
+        $paidInvoiceCount = $settledInvoices->count();
 
         $unpaidAmount = Invoice::where('status', 'unpaid')
             ->whereBetween('created_at', [$startDate, $endDate])
@@ -69,7 +77,12 @@ class ReportController extends Controller
             'Khác' => 0,
         ];
 
-        foreach ($paidInvoices as $inv) {
+        foreach ($collectedInvoices as $inv) {
+            $collected = (float) $inv->collected_in_period;
+            $netCollected = (float) $inv->final_amount > 0
+                ? $collected * max(0, 1 - (float) $inv->vat_amount / (float) $inv->final_amount)
+                : $collected;
+            $detailTotal = (float) $inv->details->sum('total_price');
             foreach ($inv->details as $detail) {
                 $lowerName = mb_strtolower(trim($detail->item_name));
                 $isMedicine = $detail->medicine_id !== null;
@@ -79,7 +92,7 @@ class ReportController extends Controller
                         break;
                     }
                 }
-                $lineTotal = floatval($detail->total_price);
+                $lineTotal = $detailTotal > 0 ? (float) $detail->total_price * $netCollected / $detailTotal : 0;
                 if ($isMedicine) {
                     $medicineRevenue += $lineTotal;
                 } else {
@@ -106,7 +119,7 @@ class ReportController extends Controller
                     ];
                 }
                 $doctorBreakdown[$docId]['cases'] += 1;
-                $doctorBreakdown[$docId]['revenue'] += floatval($inv->final_amount);
+                $doctorBreakdown[$docId]['revenue'] += $collected;
             }
         }
 

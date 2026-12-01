@@ -198,8 +198,8 @@ class PublicController extends Controller
         ]);
 
         $parsedTime = \Carbon\Carbon::parse($request->appointment_time);
-        $hourMinute = $parsedTime->format('H:i');
-        if ($hourMinute < '08:00' || $parsedTime->copy()->addMinutes(Appointment::resolveDurationMinutes($request->service_id))->gt($parsedTime->copy()->setTime(20, 0))) {
+        $duration = Appointment::resolveDurationMinutes($request->service_id);
+        if (!Appointment::fitsClinicHours($parsedTime, $duration)) {
             return back()->withInput()->withErrors([
                 'appointment_time' => 'Vui lòng chọn giờ hẹn trong khung giờ làm việc của phòng khám (08:00 - 20:00).'
             ]);
@@ -207,10 +207,9 @@ class PublicController extends Controller
 
         $bookingResult = Appointment::withDoctorScheduleLock(
             $request->filled('doctor_id') ? (int) $request->doctor_id : null,
-            function () use ($request, $parsedTime) {
+            function () use ($request, $parsedTime, $duration) {
             if ($request->filled('doctor_id')) {
-                if (!\App\Models\Doctor::whereKey($request->doctor_id)->whereHas('user', fn ($query) => $query->where('is_active', true)
-                    ->whereHas('role', fn ($role) => $role->whereRaw('LOWER(name) = ?', ['doctor'])))->exists()) {
+                if (!\App\Models\Doctor::canTakeAppointments((int) $request->doctor_id)) {
                     return ['unavailable' => true];
                 }
                 $conflict = Appointment::findDoctorConflict(
@@ -273,6 +272,11 @@ class PublicController extends Controller
                 $bookingNote = $bookingNote ? ($nameNote . ' ' . $bookingNote) : $nameNote;
             }
 
+            Patient::whereKey($patient->id)->lockForUpdate()->firstOrFail();
+            if (Appointment::hasPatientOverlap($patient->id, $parsedTime, $duration)) {
+                return ['patient_overlap' => true];
+            }
+
             Appointment::create([
                 'patient_id' => $patient->id,
                 'doctor_id' => $request->doctor_id ?: null,
@@ -287,6 +291,9 @@ class PublicController extends Controller
 
         if (!empty($bookingResult['unavailable'])) {
             return back()->withInput()->withErrors(['doctor_id' => 'Bác sĩ đã chọn hiện không nhận lịch.']);
+        }
+        if (!empty($bookingResult['patient_overlap'])) {
+            return back()->withInput()->withErrors(['appointment_time' => 'Bệnh nhân đã có lịch hẹn trùng khung giờ này.']);
         }
         if (!empty($bookingResult['conflict'])) {
             $conflict = $bookingResult['conflict'];

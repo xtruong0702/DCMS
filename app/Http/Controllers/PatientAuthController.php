@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use App\Mail\ResetPasswordOtpMail;
 use App\Models\SystemSetting;
 
@@ -26,11 +27,11 @@ class PatientAuthController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'phone' => 'required|string|max:20|unique:users',
+            'phone' => ['required', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 ().-]*$/D'],
             'email' => 'nullable|email|max:255|unique:users,email',
             'password' => 'required|string|min:6|confirmed',
         ], [
-            'phone.unique' => 'Số điện thoại này đã được đăng ký tài khoản.',
+            'phone.regex' => 'Vui lòng nhập số điện thoại hợp lệ.',
             'email.email' => 'Địa chỉ Email (Gmail) không hợp lệ.',
             'email.unique' => 'Địa chỉ Email này đã được sử dụng cho tài khoản khác.',
         ]);
@@ -43,13 +44,20 @@ class PatientAuthController extends Controller
 
         $cleanEmail = $request->filled('email') ? strtolower(trim((string) $request->email)) : null;
 
-        $cleanPhone = trim($request->phone);
-        $normalizedPhone = preg_replace('/\D+/', '', $cleanPhone);
+        $normalizedPhone = preg_replace('/\D+/', '', $request->phone);
+        if (strlen($normalizedPhone) < 8 || strlen($normalizedPhone) > 15) {
+            throw ValidationException::withMessages(['phone' => 'Số điện thoại phải có từ 8 đến 15 chữ số.']);
+        }
 
-        $user = DB::transaction(function () use ($request, $patientRole, $cleanEmail, $cleanPhone, $normalizedPhone) {
+        $user = DB::transaction(function () use ($request, $patientRole, $cleanEmail, $normalizedPhone) {
+            Role::whereKey($patientRole->id)->lockForUpdate()->firstOrFail();
+            if ($this->usersByPhone($normalizedPhone)->isNotEmpty()) {
+                throw ValidationException::withMessages(['phone' => 'Số điện thoại này đã được đăng ký tài khoản.']);
+            }
+
             $user = User::create([
                 'name' => trim($request->name),
-                'phone' => $cleanPhone,
+                'phone' => $normalizedPhone,
                 'email' => $cleanEmail,
                 'password' => Hash::make($request->password),
                 'role_id' => $patientRole->id,
@@ -72,7 +80,7 @@ class PatientAuthController extends Controller
                 Patient::create([
                     'patient_code' => 'BN' . date('YmdHis') . random_int(100, 999),
                     'name' => trim($request->name),
-                    'phone' => $cleanPhone,
+                    'phone' => $normalizedPhone,
                     'email' => $cleanEmail,
                     'user_id' => $user->id,
                 ]);
@@ -98,9 +106,19 @@ class PatientAuthController extends Controller
             'password' => 'required|string',
         ]);
 
-        $loginType = filter_var($credentials['login'], FILTER_VALIDATE_EMAIL) ? 'email' : 'phone';
+        $login = $credentials['login'];
+        $identity = ['email' => $login];
+        if (!filter_var($login, FILTER_VALIDATE_EMAIL)) {
+            $identity = ['phone' => $login];
+            if (preg_match('/^\+?[0-9][0-9 ().-]*$/D', $login) && !User::where('phone', $login)->exists()) {
+                $matches = $this->usersByPhone(preg_replace('/\D+/', '', $login));
+                if ($matches->count() === 1) {
+                    $identity = ['id' => $matches->first()->id];
+                }
+            }
+        }
 
-        if (Auth::attempt([$loginType => $credentials['login'], 'password' => $credentials['password']])) {
+        if (Auth::attempt($identity + ['password' => $credentials['password']])) {
             $user = Auth::user();
             if (isset($user->is_active) && !$user->is_active) {
                 Auth::logout();
@@ -122,6 +140,13 @@ class PatientAuthController extends Controller
         return back()->withErrors([
             'login' => 'Thông tin đăng nhập hoặc mật khẩu không chính xác.',
         ])->onlyInput('login');
+    }
+
+    private function usersByPhone(string $digits): \Illuminate\Support\Collection
+    {
+        return User::whereNotNull('phone')->select(['id', 'phone'])->cursor()
+            ->filter(fn (User $user) => preg_replace('/\D+/', '', $user->phone) === $digits)
+            ->take(2)->collect();
     }
 
     public function logout(Request $request)

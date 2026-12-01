@@ -35,7 +35,11 @@ class PatientController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'phone' => 'nullable|string|max:20|unique:patients',
+            'phone' => ['bail', 'nullable', 'string', 'max:20', function ($attribute, $value, $fail) {
+                if (Patient::phoneInUse($value)) {
+                    $fail('Số điện thoại đã có trong hồ sơ bệnh nhân.');
+                }
+            }],
             'gender' => 'nullable|string|in:Nam,Nữ,Khác',
             'dob' => 'nullable|date',
             'job' => 'nullable|string|max:255',
@@ -87,7 +91,11 @@ class PatientController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'phone' => ['nullable', 'string', 'max:20', Rule::unique('patients')->ignore($patient->id)],
+            'phone' => ['bail', 'nullable', 'string', 'max:20', function ($attribute, $value, $fail) use ($patient) {
+                if (Patient::phoneInUse($value, $patient->id)) {
+                    $fail('Số điện thoại đã có trong hồ sơ bệnh nhân.');
+                }
+            }],
             'gender' => 'nullable|string|in:Nam,Nữ,Khác',
             'dob' => 'nullable|date',
             'job' => 'nullable|string|max:255',

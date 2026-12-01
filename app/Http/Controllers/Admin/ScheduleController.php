@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Models\Doctor;
 use App\Models\DoctorSchedule;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 
 class ScheduleController extends Controller
@@ -45,8 +46,8 @@ class ScheduleController extends Controller
             'status' => 'required|in:available,booked,time_off',
         ]);
 
-        if (!$this->saveSchedule($validated)) {
-            return back()->withInput()->withErrors(['shift' => 'Ca trực trùng hoặc chồng giờ với ca đã có.']);
+        if ($error = $this->saveSchedule($validated)) {
+            return back()->withInput()->withErrors(['shift' => $error]);
         }
 
         return redirect()->route('admin.schedules.index')->with('success', 'Đã thêm lịch trực thành công!');
@@ -69,8 +70,8 @@ class ScheduleController extends Controller
             'status' => 'required|in:available,booked,time_off',
         ]);
 
-        if (!$this->saveSchedule($validated, $schedule)) {
-            return back()->withInput()->withErrors(['shift' => 'Ca trực trùng hoặc chồng giờ với ca đã có.']);
+        if ($error = $this->saveSchedule($validated, $schedule)) {
+            return back()->withInput()->withErrors(['shift' => $error]);
         }
 
         return redirect()->route('admin.schedules.index')->with('success', 'Đã cập nhật lịch trực!');
@@ -82,7 +83,7 @@ class ScheduleController extends Controller
         return redirect()->route('admin.schedules.index')->with('success', 'Đã xóa lịch trực!');
     }
 
-    private function saveSchedule(array $data, ?DoctorSchedule $schedule = null): bool
+    private function saveSchedule(array $data, ?DoctorSchedule $schedule = null): ?string
     {
         return Appointment::withDoctorScheduleLock([$data['doctor_id'], $schedule?->doctor_id], function () use ($data, $schedule) {
             $query = DoctorSchedule::where('doctor_id', $data['doctor_id'])->whereDate('date', $data['date'])
@@ -96,12 +97,26 @@ class ScheduleController extends Controller
                 $query->whereKeyNot($schedule->id);
             }
             if ($query->exists()) {
-                return false;
+                return 'Ca trực trùng hoặc chồng giờ với ca đã có.';
+            }
+
+            if ($data['status'] === 'time_off') {
+                $start = Carbon::parse($data['date'] . ' ' . $data['start_time']);
+                $end = Carbon::parse($data['date'] . ' ' . $data['end_time']);
+                $hasVisit = Appointment::where('doctor_id', $data['doctor_id'])
+                    ->whereDate('appointment_time', $start->toDateString())
+                    ->where('appointment_time', '<', $end)
+                    ->whereIn('status', Appointment::ACTIVE_STATUSES)->get()
+                    ->contains(fn (Appointment $visit) => Carbon::parse($visit->appointment_time)
+                        ->addMinutes($visit->scheduledDuration())->gt($start));
+                if ($hasVisit) {
+                    return 'Ca nghỉ trùng lịch hẹn. Vui lòng điều phối lịch hẹn trước khi lưu.';
+                }
             }
 
             ($schedule ?? new DoctorSchedule())->fill($data)->save();
 
-            return true;
+            return null;
         });
     }
 }

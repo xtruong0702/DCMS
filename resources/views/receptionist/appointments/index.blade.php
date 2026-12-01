@@ -132,7 +132,7 @@
                                             </form>
                                         @endif
 
-                                        @if(in_array($apt->status, ['pending', 'confirmed']))
+                                        @if(in_array($apt->status, ['pending', 'confirmed']) && \Illuminate\Support\Carbon::parse($apt->appointment_time)->isToday())
                                             <form action="{{ route('receptionist.appointments.checkin', $apt) }}" method="POST" class="inline-block" onsubmit="return confirm('Xác nhận bệnh nhân đã đến phòng khám và đưa vào sảnh chờ?');">
                                                 @csrf
                                                 @method('PATCH')

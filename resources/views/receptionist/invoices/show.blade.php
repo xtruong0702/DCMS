@@ -418,12 +418,16 @@
                                 </h4>
                                 <div class="space-y-2">
                                     @foreach($invoice->payments as $pmt)
-                                        <div class="flex justify-between items-center text-xs bg-emerald-50/50 p-3 rounded-xl border border-emerald-200/60 text-emerald-950">
+                                        <div class="flex justify-between items-center text-xs p-3 rounded-xl border {{ $pmt->status === 'refunded' ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-emerald-50/50 border-emerald-200/60 text-emerald-950' }}">
                                             <div>
                                                 <span class="font-bold uppercase">{{ $pmt->payment_method }}</span>
                                                 <span class="text-[11px] text-slate-400 ml-2">({{ $pmt->created_at->format('d/m/Y H:i') }})</span>
                                             </div>
-                                            <span class="font-bold text-sm text-emerald-700">+ {{ number_format($pmt->amount, 0, ',', '.') }} đ</span>
+                                            @if($pmt->status === 'refunded')
+                                                <span class="font-bold text-sm">Đã hoàn {{ number_format($pmt->amount, 0, ',', '.') }} đ</span>
+                                            @else
+                                                <span class="font-bold text-sm text-emerald-700">+ {{ number_format($pmt->amount, 0, ',', '.') }} đ</span>
+                                            @endif
                                         </div>
                                     @endforeach
                                 </div>

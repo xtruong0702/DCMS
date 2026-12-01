@@ -78,8 +78,10 @@ class AppointmentController extends Controller
         }
 
         $parsedTime = \Carbon\Carbon::parse($dateTime);
-        $hourMinute = $parsedTime->format('H:i');
-        if ($status !== 'waiting' && ($hourMinute < '08:00' || $hourMinute > '20:00')) {
+        if (in_array($status, ['waiting', 'in_progress'], true) && !$parsedTime->isToday()) {
+            return back()->withInput()->withErrors(['appointment_time' => 'Chỉ có thể tiếp nhận bệnh nhân cho lịch hẹn hôm nay.']);
+        }
+        if ($status !== 'waiting' && !Appointment::fitsClinicHours($parsedTime, Appointment::resolveDurationMinutes($request->service_id))) {
             return back()->withInput()->withErrors([
                 'appointment_time' => 'Giờ khám phải nằm trong khung giờ làm việc của phòng khám (08:00 - 20:00).'
             ]);
@@ -89,6 +91,9 @@ class AppointmentController extends Controller
             $request->doctor_id ? (int) $request->doctor_id : null,
             function () use ($request, $parsedTime, $dateTime, $status) {
                 if ($request->doctor_id && in_array($status, ['pending', 'confirmed', 'waiting', 'in_progress'])) {
+                    if (!Doctor::canTakeAppointments((int) $request->doctor_id)) {
+                        return ['unavailable' => true];
+                    }
                     $conflict = Appointment::findDoctorConflict(
                         (int) $request->doctor_id,
                         $parsedTime,
@@ -111,6 +116,9 @@ class AppointmentController extends Controller
             }
         );
 
+        if (!empty($conflict['unavailable'])) {
+            return back()->withInput()->withErrors(['doctor_id' => 'Bác sĩ đã chọn hiện không nhận lịch.']);
+        }
         if ($conflict) {
             return back()->withInput()->withErrors([
                 'doctor_id' => "Bác sĩ này đã có lịch hẹn trong khung giờ {$conflict['start']} – {$conflict['end']} ({$conflict['duration']} phút)."
@@ -152,13 +160,6 @@ class AppointmentController extends Controller
             $updateData['note'] = $request->note;
         }
         if ($request->filled('appointment_time')) {
-            $parsedTime = \Carbon\Carbon::parse($request->appointment_time);
-            $hourMinute = $parsedTime->format('H:i');
-            if (in_array($request->status, ['pending', 'confirmed']) && ($hourMinute < '08:00' || $hourMinute > '20:00')) {
-                return back()->withInput()->withErrors([
-                    'appointment_time' => 'Giờ khám phải nằm trong khung giờ làm việc của phòng khám (08:00 - 20:00).'
-                ]);
-            }
             $updateData['appointment_time'] = $request->appointment_time;
         }
 
@@ -183,11 +184,24 @@ class AppointmentController extends Controller
                 if ($appointment->status === 'completed' && $request->status !== 'completed' && $appointment->invoice()->exists()) {
                     return ['history' => true];
                 }
+                if ($targetTime && in_array($request->status, ['waiting', 'in_progress'], true) && $targetTime->isFuture() && !$targetTime->isToday()) {
+                    return ['early_checkin' => true];
+                }
                 if (array_key_exists('doctor_id', $updateData) && (int) $appointment->doctor_id !== (int) $updateData['doctor_id']
                     && $appointment->medicalRecord()->exists()) {
                     return ['history' => true];
                 }
+                if ($isChangingDoctorOrTime && $targetTime && in_array($request->status, Appointment::ADVANCE_STATUSES, true)) {
+                    $duration = (int) $targetServiceId === (int) $appointment->service_id
+                        ? $appointment->scheduledDuration() : Appointment::resolveDurationMinutes($targetServiceId);
+                    if ($targetTime->lt(now()) || !Appointment::fitsClinicHours($targetTime, $duration)) {
+                        return ['invalid_time' => true];
+                    }
+                }
                 if ($isChangingDoctorOrTime && $targetDoctorId && $targetTime && in_array($request->status, ['pending', 'confirmed', 'waiting', 'in_progress'])) {
+                    if (!Doctor::canTakeAppointments((int) $targetDoctorId)) {
+                        return ['unavailable' => true];
+                    }
                     $conflict = Appointment::findDoctorConflict(
                         (int) $targetDoctorId,
                         $targetTime,
@@ -207,6 +221,15 @@ class AppointmentController extends Controller
         if (!empty($conflict['history'])) {
             return back()->withInput()->with('error', 'Không thể đổi bác sĩ hoặc mở lại lịch khi ca đã có bệnh án hoặc hóa đơn.');
         }
+        if (!empty($conflict['invalid_time'])) {
+            return back()->withInput()->withErrors(['appointment_time' => 'Giờ hẹn mới phải ở tương lai và kết thúc trong giờ làm việc (08:00–20:00).']);
+        }
+        if (!empty($conflict['early_checkin'])) {
+            return back()->withInput()->withErrors(['appointment_time' => 'Chưa đến ngày tiếp nhận lịch hẹn này.']);
+        }
+        if (!empty($conflict['unavailable'])) {
+            return back()->withInput()->withErrors(['doctor_id' => 'Bác sĩ đã chọn hiện không nhận lịch.']);
+        }
         if ($conflict) {
             return back()->withInput()->withErrors([
                 'doctor_id' => "Bác sĩ này đã có lịch hẹn trong khung giờ {$conflict['start']} – {$conflict['end']} ({$conflict['duration']} phút)."
@@ -222,12 +245,13 @@ class AppointmentController extends Controller
 
     public function checkIn(Request $request, Appointment $appointment)
     {
-        if (!in_array($appointment->status, ['pending', 'confirmed'])) {
-            return redirect()->back()->with('error', 'Chỉ có thể Check-in lịch hẹn đang ở trạng thái Chờ xác nhận hoặc Đã xác nhận.');
+        $checkedIn = Appointment::whereKey($appointment->id)
+            ->whereIn('status', Appointment::ADVANCE_STATUSES)
+            ->whereDate('appointment_time', today())
+            ->update(['status' => 'waiting']);
+        if (!$checkedIn) {
+            return back()->with('error', 'Chỉ có thể check-in lịch hẹn hôm nay đang chờ xác nhận hoặc đã xác nhận.');
         }
-
-        // Khi khách đến phòng khám, lễ tân ấn Check-in
-        $appointment->update(['status' => 'waiting']);
         
         return redirect()->back()->with('success', 'Đã Check-in! Bệnh nhân đang ở Hàng đợi.');
     }

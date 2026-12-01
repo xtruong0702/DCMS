@@ -55,7 +55,8 @@ class AppointmentController extends Controller
         $dateTime = $request->appointment_date . ' ' . $request->appointment_time . ':00';
         $parsedTime = \Carbon\Carbon::parse($dateTime);
 
-        if (in_array($status, ['pending', 'confirmed']) && ($request->appointment_time < '08:00' || $request->appointment_time > '20:00')) {
+        if (in_array($status, Appointment::ADVANCE_STATUSES, true)
+            && !Appointment::fitsClinicHours($parsedTime, Appointment::resolveDurationMinutes($request->service_id))) {
             return back()->withInput()->withErrors([
                 'appointment_time' => 'Giờ hẹn phải nằm trong khung giờ làm việc của phòng khám (08:00 - 20:00).'
             ]);
@@ -119,22 +120,28 @@ class AppointmentController extends Controller
         $dateTime = $request->appointment_date . ' ' . $request->appointment_time . ':00';
         $parsedTime = \Carbon\Carbon::parse($dateTime);
 
-        if (in_array($request->status, ['pending', 'confirmed']) && ($request->appointment_time < '08:00' || $request->appointment_time > '20:00')) {
-            return back()->withInput()->withErrors([
-                'appointment_time' => 'Giờ hẹn phải nằm trong khung giờ làm việc của phòng khám (08:00 - 20:00).'
-            ]);
-        }
-
         $conflict = Appointment::withDoctorScheduleLock(
             array_filter([$appointment->doctor_id, $request->doctor_id]),
             function () use ($request, $appointment, $parsedTime, $dateTime) {
                 $appointment = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+                if ($appointment->status === 'completed' && $request->status !== 'completed' && $appointment->invoice()->exists()) {
+                    return ['history' => true];
+                }
                 if ((int) $appointment->patient_id !== (int) $request->patient_id
                     && ($appointment->medicalRecord()->exists() || $appointment->invoice()->exists())) {
                     return ['history' => true];
                 }
                 if ((int) $appointment->doctor_id !== (int) $request->doctor_id && $appointment->medicalRecord()->exists()) {
                     return ['history' => true];
+                }
+                $sameService = (int) $appointment->service_id === (int) $request->service_id;
+                if (in_array($request->status, Appointment::ADVANCE_STATUSES, true)
+                    && (!$parsedTime->equalTo(\Carbon\Carbon::parse($appointment->appointment_time)) || !$sameService
+                        || !in_array($appointment->status, Appointment::ADVANCE_STATUSES, true))) {
+                    $duration = $sameService ? $appointment->scheduledDuration() : Appointment::resolveDurationMinutes($request->service_id);
+                    if ($parsedTime->lt(now()) || !Appointment::fitsClinicHours($parsedTime, $duration)) {
+                        return ['invalid_time' => true];
+                    }
                 }
                 if ($request->doctor_id && in_array($request->status, ['pending', 'confirmed', 'waiting', 'in_progress'])) {
                     $conflict = Appointment::findDoctorConflict(
@@ -161,7 +168,10 @@ class AppointmentController extends Controller
         );
 
         if (!empty($conflict['history'])) {
-            return back()->withInput()->withErrors(['patient_id' => 'Không thể đổi bệnh nhân hoặc bác sĩ khi lịch đã có dữ liệu liên quan.']);
+            return back()->withInput()->withErrors(['patient_id' => 'Không thể đổi bệnh nhân, đổi bác sĩ hoặc mở lại ca đã có dữ liệu liên quan.']);
+        }
+        if (!empty($conflict['invalid_time'])) {
+            return back()->withInput()->withErrors(['appointment_time' => 'Giờ hẹn mới phải ở tương lai và kết thúc trong giờ làm việc (08:00–20:00).']);
         }
         if ($conflict) {
             return back()->withInput()->withErrors([

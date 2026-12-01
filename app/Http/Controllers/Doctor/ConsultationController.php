@@ -69,6 +69,9 @@ class ConsultationController extends Controller
             }
 
             $nextStatus = $request->input('status', $appointment->status);
+            if ($nextStatus !== $appointment->status && in_array($appointment->status, ['completed', 'cancelled', 'no_show'], true)) {
+                return ['closed' => true];
+            }
             if (!$appointment->doctor_id && in_array($nextStatus, ['pending', 'confirmed', 'waiting', 'in_progress'], true)) {
                 $conflict = Appointment::findDoctorConflict(
                     (int) $doctorId,
@@ -88,6 +91,9 @@ class ConsultationController extends Controller
 
         if (is_array($conflict) && !empty($conflict['forbidden'])) {
             return back()->with('error', 'Bạn không có quyền thao tác trên cuộc hẹn này.');
+        }
+        if (!empty($conflict['closed'])) {
+            return back()->with('error', 'Không thể mở lại ca khám đã hoàn tất, đã hủy hoặc vắng mặt.');
         }
         if (is_array($conflict) && isset($conflict['conflict'])) {
             return back()->with('error', 'Khung giờ đã được xếp cho cuộc hẹn khác. Vui lòng chuyển lễ tân điều phối lại lịch.');

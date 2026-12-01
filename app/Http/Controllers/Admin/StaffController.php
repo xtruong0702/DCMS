@@ -248,8 +248,7 @@ class StaffController extends Controller
             return redirect()->route('admin.staff.index')->with('error', 'Bạn không thể tự xóa tài khoản Quản trị viên đang đăng nhập!');
         }
 
-        if ($staff->doctor && ($staff->doctor->appointments()->exists() || $staff->doctor->medicalRecords()->exists()
-            || \App\Models\DoctorSchedule::where('doctor_id', $staff->doctor->id)->exists())) {
+        if ($staff->doctor?->hasClinicalHistory()) {
             return back()->with('error', 'Tài khoản có lịch sử khám hoặc lịch trực. Hãy khóa tài khoản để giữ dữ liệu.');
         }
 

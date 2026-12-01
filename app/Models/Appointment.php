@@ -13,6 +13,27 @@ class Appointment extends Model
 
     protected $guarded = ['id'];
 
+    public const ACTIVE_STATUSES = ['pending', 'confirmed', 'waiting', 'in_progress'];
+    public const ADVANCE_STATUSES = ['pending', 'confirmed'];
+
+    public static function fitsClinicHours(\Carbon\Carbon $start, int $duration): bool
+    {
+        return $start->gte($start->copy()->setTime(8, 0))
+            && $start->copy()->addMinutes($duration)->lte($start->copy()->setTime(20, 0));
+    }
+
+    public static function hasPatientOverlap(int $patientId, \Carbon\Carbon $start, int $duration): bool
+    {
+        $end = $start->copy()->addMinutes($duration);
+        return self::where('patient_id', $patientId)
+            ->whereDate('appointment_time', $start->toDateString())
+            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->where('appointment_time', '<', $end)
+            ->lockForUpdate()->get()
+            ->contains(fn (self $visit) => \Carbon\Carbon::parse($visit->appointment_time)
+                ->addMinutes($visit->scheduledDuration())->gt($start));
+    }
+
     protected static function booted(): void
     {
         static::saving(function (Appointment $appointment) {

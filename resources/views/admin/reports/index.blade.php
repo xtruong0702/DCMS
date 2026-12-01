@@ -67,7 +67,7 @@
                 <div class="text-2xl font-bold text-slate-900 mt-2">
                     {{ number_format($totalRevenue, 0, ',', '.') }} <span class="text-xs font-normal text-slate-400">đ</span>
                 </div>
-                <div class="text-[11px] text-slate-500 mt-1">Đã hoàn tất thanh toán trong tháng {{ $month }}/{{ $year }}</div>
+                <div class="text-[11px] text-slate-500 mt-1">Các khoản đã thu trong tháng {{ $month }}/{{ $year }}</div>
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
@@ -81,7 +81,7 @@
                 <div class="text-2xl font-bold text-slate-900 mt-2">
                     {{ number_format($serviceRevenue ?? 0, 0, ',', '.') }} <span class="text-xs font-normal text-slate-400">đ</span>
                 </div>
-                <div class="text-[11px] text-slate-500 mt-1">Chưa gồm thuế GTGT • Ca điều trị hoàn tất</div>
+                <div class="text-[11px] text-slate-500 mt-1">Thực thu theo ngày thanh toán, chưa gồm thuế GTGT</div>
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">

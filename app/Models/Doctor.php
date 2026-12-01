@@ -11,6 +11,19 @@ class Doctor extends Model
 
     protected $guarded = ['id'];
 
+    public static function canTakeAppointments(int $doctorId): bool
+    {
+        return self::whereKey($doctorId)->whereHas('user', fn ($query) => $query->where('is_active', true)
+            ->whereHas('role', fn ($role) => $role->whereRaw('LOWER(name) = ?', ['doctor'])))->exists();
+    }
+
+    public function hasClinicalHistory(): bool
+    {
+        return $this->appointments()->exists() || $this->medicalRecords()->exists()
+            || DoctorSchedule::where('doctor_id', $this->id)->exists()
+            || MaterialUsage::where('doctor_id', $this->id)->exists();
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);
