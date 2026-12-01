@@ -70,10 +70,12 @@ class AppServiceProvider extends ServiceProvider
             try {
                 if (!\Illuminate\Support\Facades\Cache::get('dcms_auto_seeded_v1')) {
                     if (
-                        \Illuminate\Support\Facades\Schema::hasTable('doctors')
-                        && \Illuminate\Support\Facades\Schema::hasTable('users')
-                        && (\App\Models\Doctor::count() === 0 || !\App\Models\User::where('email', 'admin@smile.com')->exists())
+                        !\Illuminate\Support\Facades\Schema::hasTable('doctors')
+                        || !\Illuminate\Support\Facades\Schema::hasTable('users')
+                        || \App\Models\Doctor::count() === 0
+                        || !\App\Models\User::where('email', 'admin@smile.com')->exists()
                     ) {
+                        \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
                         \Illuminate\Support\Facades\Artisan::call('db:seed', ['--force' => true]);
                     }
 
