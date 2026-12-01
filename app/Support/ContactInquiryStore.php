@@ -4,6 +4,7 @@ namespace App\Support;
 
 use Illuminate\Support\Collection;
 use App\Models\ContactInquiry;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
 
@@ -11,8 +12,13 @@ class ContactInquiryStore
 {
     public static function all(): Collection
     {
+        return self::query()->latest()->get();
+    }
+
+    public static function query(): Builder
+    {
         self::importLegacyFile();
-        return ContactInquiry::query()->latest()->get();
+        return ContactInquiry::query();
     }
 
     private static function importLegacyFile(): void
@@ -74,7 +80,7 @@ class ContactInquiryStore
 
     public static function resolve(string $id, ?string $resolvedBy = null): bool
     {
-        return ContactInquiry::whereKey($id)->update([
+        return ContactInquiry::whereKey($id)->where('status', 'pending')->update([
             'status' => 'resolved',
             'resolved_by' => $resolvedBy ?: 'Nhân viên tư vấn',
             'resolved_at' => now(),

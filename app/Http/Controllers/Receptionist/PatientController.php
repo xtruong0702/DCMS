@@ -32,7 +32,11 @@ class PatientController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'phone' => 'required|string|max:20|unique:patients',
+            'phone' => ['bail', 'required', 'string', 'max:20', function ($attribute, $value, $fail) {
+                if (Patient::phoneInUse($value)) {
+                    $fail('Số điện thoại đã có trong hồ sơ bệnh nhân.');
+                }
+            }],
             'dob' => 'nullable|date',
             'gender' => 'nullable|in:Nam,Nữ,Khác',
             'job' => 'nullable|string|max:255',
@@ -46,7 +50,11 @@ class PatientController extends Controller
         // Tự động sinh mã bệnh nhân không trùng lặp
         $validated['patient_code'] = 'BN' . date('YmdHis') . random_int(100, 999);
 
-        Patient::create($validated);
+        $patient = Patient::create($validated);
+        if ($request->boolean('continue_to_appointment')) {
+            return redirect()->route('receptionist.appointments.create', ['patient_id' => $patient->id])
+                ->with('success', 'Thêm bệnh nhân thành công.');
+        }
 
         return redirect()->route('receptionist.patients.index')->with('success', 'Thêm bệnh nhân thành công.');
     }
@@ -66,7 +74,11 @@ class PatientController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'phone' => 'required|string|max:20|unique:patients,phone,' . $patient->id,
+            'phone' => ['bail', 'required', 'string', 'max:20', function ($attribute, $value, $fail) use ($patient) {
+                if (Patient::phoneInUse($value, $patient->id)) {
+                    $fail('Số điện thoại đã có trong hồ sơ bệnh nhân.');
+                }
+            }],
             'dob' => 'nullable|date',
             'gender' => 'nullable|in:Nam,Nữ,Khác',
             'job' => 'nullable|string|max:255',

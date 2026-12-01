@@ -66,12 +66,20 @@ class MaterialUsageController extends Controller
             if ($medicalRecord && $medicalRecord->doctor_id && $medicalRecord->doctor_id !== $doctorId) {
                 return back()->with('error', 'Bạn không có quyền ghi nhận vật tư cho bệnh án của bác sĩ khác.');
             }
+            if ($request->filled('appointment_id') && (int) $medicalRecord?->appointment_id !== (int) $request->appointment_id) {
+                return back()->with('error', 'Lịch khám và bệnh án phải thuộc cùng một ca.');
+            }
         }
 
         try {
             DB::beginTransaction();
 
             $supply = Supply::where('id', $request->supply_id)->lockForUpdate()->firstOrFail();
+
+            if ($supply->expiry_date && \Illuminate\Support\Carbon::parse($supply->expiry_date)->lt(today())) {
+                DB::rollBack();
+                return back()->with('error', 'Vật tư đã hết hạn sử dụng.');
+            }
 
             if ($supply->stock_quantity < $request->quantity) {
                 DB::rollBack();
@@ -106,7 +114,7 @@ class MaterialUsageController extends Controller
         try {
             DB::beginTransaction();
 
-            $usage = MaterialUsage::findOrFail($id);
+            $usage = MaterialUsage::whereKey($id)->lockForUpdate()->firstOrFail();
             if (!$doctorId || ($usage->doctor_id && $usage->doctor_id !== $doctorId)) {
                 DB::rollBack();
                 return back()->with('error', 'Bạn không có quyền xóa bản ghi tiêu hao vật tư này.');

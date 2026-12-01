@@ -24,7 +24,7 @@ class PatientHistoryController extends Controller
             });
         }
 
-        $patients = $query->latest()->paginate(10);
+        $patients = $query->latest()->paginate(10)->withQueryString();
 
         $selectedPatient = null;
         $historyAppointments = collect();

@@ -54,6 +54,7 @@ class PrescriptionController extends Controller
 
         $invoice = Invoice::where('appointment_id', $medicalRecord->appointment_id)
             ->where('status', 'unpaid')
+            ->lockForUpdate()
             ->first();
 
         if (!$invoice) {
@@ -95,12 +96,21 @@ class PrescriptionController extends Controller
             : 10;
         $vatAmount = $taxable * ($vatRate / 100);
         $finalAmount = $taxable + $vatAmount;
+        $collected = (float) $invoice->payments()->where('status', 'completed')->sum('amount');
+        if (round($finalAmount, 2) < round($collected, 2)) {
+            throw new \DomainException('Thay đổi đơn thuốc làm tổng hóa đơn thấp hơn số tiền đã thu.');
+        }
 
+        $settled = round($finalAmount, 2) === round($collected, 2);
         $invoice->update([
             'total_amount' => $totalAmount,
             'vat_amount' => $vatAmount,
             'final_amount' => $finalAmount,
+            'status' => $settled ? 'paid' : 'unpaid',
         ]);
+        if ($settled) {
+            $invoice->deductMedicineStock();
+        }
     }
 
     public function store(Request $request)
@@ -126,6 +136,13 @@ class PrescriptionController extends Controller
         try {
             DB::beginTransaction();
 
+            $appointmentId = $prescription->medicalRecord->appointment_id;
+            $invoice = $appointmentId ? Invoice::where('appointment_id', $appointmentId)->lockForUpdate()->first() : null;
+            if ($invoice?->status === 'paid') {
+                DB::rollBack();
+                return back()->with('error', 'Không thể thay đổi thuốc của hóa đơn đã thanh toán.');
+            }
+
             $medicineName = $request->medicine_name;
             $medicine = null;
 
@@ -136,6 +153,10 @@ class PrescriptionController extends Controller
             }
 
             if ($medicine) {
+                if ($medicine->expiry_date && \Illuminate\Support\Carbon::parse($medicine->expiry_date)->lt(today())) {
+                    DB::rollBack();
+                    return back()->with('error', 'Thuốc đã hết hạn sử dụng.');
+                }
                 if ($medicine->stock_quantity < $request->quantity) {
                     DB::rollBack();
                     return back()->with('error', 'Thuốc [' . $medicine->name . '] không đủ tồn kho! Tồn hiện tại: ' . $medicine->stock_quantity);
@@ -200,12 +221,19 @@ class PrescriptionController extends Controller
         try {
             DB::beginTransaction();
 
-            $detail = PrescriptionDetail::with('prescription.medicalRecord')->findOrFail($id);
+            $detail = PrescriptionDetail::with('prescription.medicalRecord')->whereKey($id)->lockForUpdate()->firstOrFail();
             $prescription = $detail->prescription;
 
             if (!$this->ownsPrescription($prescription)) {
                 DB::rollBack();
                 return redirect()->back()->with('error', 'Bạn không có quyền xóa thuốc khỏi đơn này.');
+            }
+
+            $appointmentId = $prescription->medicalRecord->appointment_id;
+            $invoice = $appointmentId ? Invoice::where('appointment_id', $appointmentId)->lockForUpdate()->first() : null;
+            if ($invoice?->status === 'paid') {
+                DB::rollBack();
+                return back()->with('error', 'Không thể thay đổi thuốc của hóa đơn đã thanh toán.');
             }
 
             if ($detail->medicine_id) {

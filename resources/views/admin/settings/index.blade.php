@@ -113,11 +113,11 @@
                             </div>
                             <div>
                                 <label for="bank_account_no" class="block text-xs font-semibold text-slate-700 mb-1.5">Số tài khoản nhận tiền</label>
-                                <input id="bank_account_no" type="text" name="bank_account_no" value="{{ old('bank_account_no', !empty($settings['bank_account_no']) ? $settings['bank_account_no'] : '1626262696969') }}" placeholder="Nhập số tài khoản" autocomplete="off" inputmode="numeric" class="w-full rounded-lg border-slate-300 font-mono text-sm font-semibold focus:border-teal-700 focus:ring-teal-700">
+                                <input id="bank_account_no" type="text" name="bank_account_no" value="{{ old('bank_account_no', $settings['bank_account_no'] ?? '') }}" placeholder="Nhập số tài khoản" autocomplete="off" inputmode="numeric" class="w-full rounded-lg border-slate-300 font-mono text-sm font-semibold focus:border-teal-700 focus:ring-teal-700">
                             </div>
                             <div class="md:col-span-2">
                                 <label for="bank_account_name" class="block text-xs font-semibold text-slate-700 mb-1.5">Tên chủ tài khoản</label>
-                                <input id="bank_account_name" type="text" name="bank_account_name" value="{{ old('bank_account_name', !empty($settings['bank_account_name']) ? $settings['bank_account_name'] : 'PHAM XUAN TRUONG') }}" placeholder="Ví dụ: PHAM XUAN TRUONG" autocomplete="name" class="w-full rounded-lg border-slate-300 text-sm uppercase focus:border-teal-700 focus:ring-teal-700">
+                                <input id="bank_account_name" type="text" name="bank_account_name" value="{{ old('bank_account_name', $settings['bank_account_name'] ?? '') }}" placeholder="Nhập tên chủ tài khoản" autocomplete="name" class="w-full rounded-lg border-slate-300 text-sm uppercase focus:border-teal-700 focus:ring-teal-700">
                                 <p class="mt-1.5 text-[11px] text-slate-500">Nhập tên không dấu theo thông tin ngân hàng để nội dung VietQR chính xác.</p>
                             </div>
                         </div>

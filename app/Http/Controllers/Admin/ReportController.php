@@ -7,6 +7,7 @@ use App\Models\Invoice;
 use App\Models\Patient;
 use App\Models\Appointment;
 use App\Models\Medicine;
+use App\Models\Payment;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Response;
@@ -42,14 +43,16 @@ class ReportController extends Controller
             ->whereBetween('created_at', [$startDate, $endDate])
             ->get();
 
-        $totalRevenue = $paidInvoices->sum('final_amount');
-        $totalVat = $paidInvoices->sum('vat_amount');
+        $dailyRevenue = $this->dailyReceipts($startDate, $endDate);
+        $totalRevenue = $dailyRevenue->sum('total');
+        $totalVat = $dailyRevenue->sum('vat_total');
         $totalDiscount = $paidInvoices->sum('discount');
         $paidInvoiceCount = $paidInvoices->count();
 
         $unpaidAmount = Invoice::where('status', 'unpaid')
             ->whereBetween('created_at', [$startDate, $endDate])
-            ->sum('final_amount');
+            ->withSum(['payments as collected_amount' => fn ($query) => $query->where('status', 'completed')], 'amount')
+            ->get()->sum(fn ($invoice) => max(0, (float) $invoice->final_amount - (float) $invoice->collected_amount));
         $unpaidInvoiceCount = Invoice::where('status', 'unpaid')
             ->whereBetween('created_at', [$startDate, $endDate])
             ->count();
@@ -69,7 +72,7 @@ class ReportController extends Controller
         foreach ($paidInvoices as $inv) {
             foreach ($inv->details as $detail) {
                 $lowerName = mb_strtolower(trim($detail->item_name));
-                $isMedicine = false;
+                $isMedicine = $detail->medicine_id !== null;
                 foreach ($medicinePrefixes as $prefix) {
                     if (str_starts_with($lowerName, $prefix)) {
                         $isMedicine = true;
@@ -90,19 +93,6 @@ class ReportController extends Controller
                 }
             }
 
-            // Phân bổ phương thức thanh toán
-            foreach ($inv->payments->where('status', 'completed') as $pay) {
-                $m = mb_strtolower(trim((string) $pay->payment_method));
-                $amt = floatval($pay->amount);
-                if (str_contains($m, 'qr') || str_contains($m, 'chuyển khoản') || str_contains($m, 'bank') || str_contains($m, 'vietqr')) {
-                    $paymentMethods['VietQR / Chuyển khoản'] += $amt;
-                } elseif (str_contains($m, 'cash') || str_contains($m, 'tiền mặt')) {
-                    $paymentMethods['Tiền mặt'] += $amt;
-                } else {
-                    $paymentMethods['Khác'] += $amt;
-                }
-            }
-
             // Hiệu suất doanh thu theo Bác sĩ
             if ($inv->appointment && $inv->appointment->doctor) {
                 $doc = $inv->appointment->doctor;
@@ -120,6 +110,18 @@ class ReportController extends Controller
             }
         }
 
+        $receiptsByMethod = Payment::where('status', 'completed')->whereBetween('created_at', [$startDate, $endDate])
+            ->selectRaw('payment_method, SUM(amount) as total')->groupBy('payment_method')->get();
+        foreach ($receiptsByMethod as $receipt) {
+            $method = mb_strtolower(trim($receipt->payment_method));
+            $category = match (true) {
+                \Illuminate\Support\Str::contains($method, ['qr', 'chuyển khoản', 'bank']) => 'VietQR / Chuyển khoản',
+                \Illuminate\Support\Str::contains($method, ['cash', 'tiền mặt']) => 'Tiền mặt',
+                default => 'Khác',
+            };
+            $paymentMethods[$category] += (float) $receipt->total;
+        }
+
         $topServices = collect($serviceBreakdown)->sortByDesc('revenue')->take(6)->values();
         $doctorStats = collect($doctorBreakdown)->sortByDesc('revenue')->values();
 
@@ -133,13 +135,6 @@ class ReportController extends Controller
         $totalAppointmentsMonth = Appointment::whereBetween('appointment_time', [$startDate, $endDate])->count();
 
         // 4. Doanh thu theo từng ngày trong tháng
-        $dailyRevenue = Invoice::selectRaw('DATE(created_at) as date, COUNT(*) as invoice_count, SUM(vat_amount) as vat_total, SUM(final_amount) as total')
-            ->where('status', 'paid')
-            ->whereBetween('created_at', [$startDate, $endDate])
-            ->groupBy('date')
-            ->orderBy('date')
-            ->get();
-
         $dailyChartLabels = $dailyRevenue->map(fn ($d) => Carbon::parse($d->date)->format('d/m'))->values()->toArray();
         $dailyChartTotals = $dailyRevenue->map(fn ($d) => round(floatval($d->total)))->values()->toArray();
 
@@ -179,12 +174,7 @@ class ReportController extends Controller
         $startDate = Carbon::create($year, $month, 1)->startOfMonth();
         $endDate = Carbon::create($year, $month, 1)->endOfMonth();
 
-        $dailyRevenue = Invoice::selectRaw('DATE(created_at) as date, COUNT(*) as invoice_count, SUM(vat_amount) as vat_total, SUM(final_amount) as total')
-            ->where('status', 'paid')
-            ->whereBetween('created_at', [$startDate, $endDate])
-            ->groupBy('date')
-            ->orderBy('date')
-            ->get();
+        $dailyRevenue = $this->dailyReceipts($startDate, $endDate);
 
         $csvFileName = "baocao_doanhthu_{$month}_{$year}.csv";
 
@@ -206,5 +196,16 @@ class ReportController extends Controller
         }, $csvFileName, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    private function dailyReceipts(Carbon $start, Carbon $end)
+    {
+        return Payment::query()->join('invoices', 'invoices.id', '=', 'payments.invoice_id')
+            ->where('payments.status', 'completed')
+            ->whereBetween('payments.created_at', [$start, $end])
+            ->selectRaw('DATE(payments.created_at) as date, COUNT(DISTINCT invoices.id) as invoice_count')
+            ->selectRaw('SUM(payments.amount) as total')
+            ->selectRaw('SUM(CASE WHEN invoices.final_amount > 0 THEN invoices.vat_amount * payments.amount / (invoices.final_amount * 1.0) ELSE 0 END) as vat_total')
+            ->groupByRaw('DATE(payments.created_at)')->orderBy('date')->get();
     }
 }

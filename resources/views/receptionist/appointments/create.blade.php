@@ -41,6 +41,9 @@
                                 @endforeach
                             </select>
                             @error('patient_id') <span class="text-red-500 text-xs mt-1 block">{{ $message }}</span> @enderror
+                            @if(!$selectedPatientId && request()->filled(['name', 'phone']))
+                                <a class="mt-2 inline-block text-teal-700 underline" href="{{ route('receptionist.patients.create', ['name' => request('name'), 'phone' => request('phone'), 'continue_to_appointment' => 1]) }}">Tạo hồ sơ bệnh nhân mới</a>
+                            @endif
                         </div>
 
                         <div>

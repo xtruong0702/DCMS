@@ -18,16 +18,19 @@
             <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden p-6 md:p-8">
                 <form method="POST" action="{{ route('receptionist.patients.store') }}" class="space-y-6">
                     @csrf
+                    @if(request()->boolean('continue_to_appointment') || old('continue_to_appointment'))
+                        <input type="hidden" name="continue_to_appointment" value="1">
+                    @endif
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                             <label class="block text-xs font-bold uppercase text-slate-700 mb-1.5">Họ và tên <span class="text-red-500">*</span></label>
-                            <input type="text" name="name" value="{{ old('name') }}" placeholder="Nguyễn Văn A" class="w-full rounded-xl border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                            <input type="text" name="name" value="{{ old('name', request('name')) }}" placeholder="Nguyễn Văn A" class="w-full rounded-xl border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" required>
                             @error('name') <span class="text-red-500 text-xs mt-1 block">{{ $message }}</span> @enderror
                         </div>
                         <div>
                             <label class="block text-xs font-bold uppercase text-slate-700 mb-1.5">Số điện thoại <span class="text-red-500">*</span></label>
-                            <input type="text" name="phone" value="{{ old('phone') }}" placeholder="0901234567" class="w-full rounded-xl border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" required>
+                            <input type="text" name="phone" value="{{ old('phone', request('phone')) }}" placeholder="0901234567" class="w-full rounded-xl border-gray-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" required>
                             @error('phone') <span class="text-red-500 text-xs mt-1 block">{{ $message }}</span> @enderror
                         </div>
                     </div>

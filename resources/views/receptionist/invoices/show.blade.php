@@ -30,8 +30,8 @@
         $rawAccName = $settings['bank_account_name'] ?? '';
 
         $bankId = !empty($rawBankId) ? strtoupper(trim($rawBankId)) : 'MB';
-        $accountNo = !empty($rawAccNo) ? trim($rawAccNo) : '1626262696969';
-        $accountName = !empty($rawAccName) ? trim($rawAccName) : 'PHAM XUAN TRUONG';
+        $accountNo = trim($rawAccNo);
+        $accountName = trim($rawAccName);
         $bankLabels = ['MB' => 'MBBank (MB)', 'TCB' => 'Techcombank (TCB)', 'VCB' => 'Vietcombank (VCB)', 'ACB' => 'ACB'];
         $bankDisplayName = $bankLabels[$bankId] ?? $bankId;
 
@@ -212,7 +212,7 @@
                                     <span class="font-semibold">- {{ number_format($invoice->discount, 0, ',', '.') }} đ</span>
                                 </div>
                                 <div class="flex justify-between text-xs text-slate-600">
-                                    <span>Thuế VAT ({{ (isset($settings['vat_percentage']) && $settings['vat_percentage'] !== '' && is_numeric($settings['vat_percentage'])) ? $settings['vat_percentage'] : 10 }}%):</span>
+                                    <span>Thuế VAT ({{ $invoice->recordedVatRate() }}%):</span>
                                     <span class="font-semibold">+ {{ number_format($invoice->vat_amount, 0, ',', '.') }} đ</span>
                                 </div>
                                 <div class="flex justify-between text-sm font-bold text-slate-900 pt-3 border-t-2 border-slate-900">
@@ -475,7 +475,7 @@
                             <h4 class="text-base font-bold text-rose-900">Hóa đơn đã hủy / hoàn trả</h4>
                             <p class="text-xs text-rose-700">Mã VietQR đã được vô hiệu hóa cho hóa đơn này.</p>
                         </div>
-                    @else
+                    @elseif($rawBankId && $accountNo && $accountName && $remainingAmount > 0)
                     <!-- Khối VietQR -->
                     <div class="bg-gradient-to-br from-[#095246] via-[#0D7A68] to-[#0A4B40] rounded-2xl shadow-sm p-6 text-white text-center border border-teal-800">
                         <div class="inline-flex items-center gap-2 px-3 py-1 bg-white/20 backdrop-blur rounded-full text-xs font-semibold uppercase tracking-wider mb-3">
@@ -558,7 +558,7 @@
                                         </label>
                                         <span class="text-[11px] font-semibold text-slate-500">Tối đa: {{ number_format($remainingAmount, 0, ',', '.') }} đ</span>
                                     </div>
-                                    <input id="pay_amount" type="number" name="amount" min="1" max="{{ round($remainingAmount) }}" step="1000" value="{{ round($remainingAmount) }}" required class="w-full rounded-xl border-slate-200 text-base font-bold text-slate-900 focus:border-[#0D7A68] focus:ring-[#0D7A68]">
+                                    <input id="pay_amount" type="number" name="amount" min="{{ $remainingAmount > 0 ? '0.01' : '0' }}" max="{{ number_format($remainingAmount, 2, '.', '') }}" step="0.01" value="{{ number_format($remainingAmount, 2, '.', '') }}" required class="w-full rounded-xl border-slate-200 text-base font-bold text-slate-900 focus:border-[#0D7A68] focus:ring-[#0D7A68]">
                                     @if($paidAmount > 0)
                                         <p class="mt-1.5 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                                             Đã thanh toán trước <strong>{{ number_format($paidAmount, 0, ',', '.') }} đ</strong>. Còn thiếu <strong>{{ number_format($remainingAmount, 0, ',', '.') }} đ</strong>.

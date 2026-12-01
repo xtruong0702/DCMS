@@ -13,6 +13,15 @@ class Appointment extends Model
 
     protected $guarded = ['id'];
 
+    protected static function booted(): void
+    {
+        static::saving(function (Appointment $appointment) {
+            if (!$appointment->exists || $appointment->isDirty('service_id')) {
+                $appointment->duration_minutes = self::resolveDurationMinutes($appointment->service_id);
+            }
+        });
+    }
+
     public static function withDoctorScheduleLock(int|array|null $doctorIds, Closure $callback): mixed
     {
         return DB::transaction(function () use ($doctorIds, $callback) {
@@ -125,8 +134,16 @@ class Appointment extends Model
         ?int $serviceId = null,
         ?int $ignoreAppointmentId = null
     ): ?array {
-        $newDuration = self::resolveDurationMinutes($serviceId);
+        $previous = $ignoreAppointmentId ? self::find($ignoreAppointmentId) : null;
+        $newDuration = $previous && (int) $previous->service_id === (int) $serviceId
+            ? $previous->scheduledDuration() : self::resolveDurationMinutes($serviceId);
         $newEnd = $startTime->copy()->addMinutes($newDuration);
+
+        foreach (self::doctorTimeOff($doctorId, $startTime->toDateString()) as [$start, $end]) {
+            if ($startTime->lt($end) && $start->lt($newEnd)) {
+                return self::slot($start, $end);
+            }
+        }
 
         $query = self::with('service')
             ->where('doctor_id', $doctorId)
@@ -141,8 +158,7 @@ class Appointment extends Model
 
         foreach ($existingAppointments as $existing) {
             $exStart = \Carbon\Carbon::parse($existing->appointment_time);
-            $rawDur = intval($existing->service->duration_minutes ?? 0);
-            $exDuration = $rawDur > 0 ? max(15, $rawDur) : 30;
+            $exDuration = $existing->scheduledDuration();
             $exEnd = $exStart->copy()->addMinutes($exDuration);
 
             if ($startTime->lt($exEnd) && $exStart->lt($newEnd)) {
@@ -173,19 +189,46 @@ class Appointment extends Model
         $slots = [];
         foreach ($appointments as $apt) {
             $start = \Carbon\Carbon::parse($apt->appointment_time);
-            $rawDur = intval($apt->service->duration_minutes ?? 0);
-            $duration = $rawDur > 0 ? max(15, $rawDur) : 30;
+            $duration = $apt->scheduledDuration();
             $end = $start->copy()->addMinutes($duration);
 
-            $slots[] = [
-                'start' => $start->format('H:i'),
-                'end' => $end->format('H:i'),
-                'start_minutes' => $start->hour * 60 + $start->minute,
-                'end_minutes' => $end->hour * 60 + $end->minute,
-                'duration' => $duration,
-            ];
+            $slots[] = self::slot($start, $end);
         }
 
+        foreach (self::doctorTimeOff($doctorId, $date) as [$start, $end]) {
+            $slots[] = self::slot($start, $end);
+        }
+        usort($slots, fn ($left, $right) => $left['start_minutes'] <=> $right['start_minutes']);
+
         return $slots;
+    }
+
+    public function scheduledDuration(): int
+    {
+        return $this->duration_minutes ?? self::resolveDurationMinutes($this->service_id);
+    }
+
+    private static function doctorTimeOff(int $doctorId, string $date)
+    {
+        return DoctorSchedule::where('doctor_id', $doctorId)->whereDate('date', $date)
+            ->where('status', 'time_off')->get()
+            ->map(fn ($shift) => [
+                \Carbon\Carbon::parse($date . ' ' . $shift->start_time),
+                \Carbon\Carbon::parse($date . ' ' . $shift->end_time),
+            ]);
+    }
+
+    private static function slot(\Carbon\Carbon $start, \Carbon\Carbon $end): array
+    {
+        $startMinutes = $start->hour * 60 + $start->minute;
+        $duration = (int) $start->diffInMinutes($end);
+
+        return [
+            'start' => $start->format('H:i'),
+            'end' => $end->format('H:i'),
+            'start_minutes' => $startMinutes,
+            'end_minutes' => $startMinutes + $duration,
+            'duration' => $duration,
+        ];
     }
 }

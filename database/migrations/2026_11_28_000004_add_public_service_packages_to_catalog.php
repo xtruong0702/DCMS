@@ -94,6 +94,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        DB::table('services')->whereIn('service_code', array_column($this->packages(), 0))->delete();
+        // Catalog entries may predate this migration or be referenced by clinical history.
     }
 };

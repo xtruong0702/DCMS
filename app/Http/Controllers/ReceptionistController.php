@@ -18,10 +18,7 @@ class ReceptionistController extends Controller
 
         // Lịch hẹn khách đặt trước (từ ngày mai trở đi hoặc đang chờ xác nhận) để Lễ tân gọi điện xác nhận & phân công Bác sĩ
         $advanceBookings = Appointment::with(['patient', 'doctor.user', 'service'])
-            ->where(function ($q) {
-                $q->whereDate('appointment_time', '>', today())
-                  ->orWhere('status', 'pending');
-            })
+            ->whereDate('appointment_time', '>=', today())
             ->whereIn('status', ['pending', 'confirmed'])
             ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->orderBy('appointment_time', 'ASC')

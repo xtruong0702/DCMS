@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Service;
 use App\Models\ServiceCategory;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ServiceCategoryController extends Controller
 {
@@ -30,7 +32,7 @@ class ServiceCategoryController extends Controller
         ServiceCategory::create([
             'name' => $request->name,
             'description' => $request->description,
-            'is_active' => $request->has('is_active'),
+            'is_active' => $request->boolean('is_active'),
         ]);
 
         return redirect()->route('admin.service-categories.index')->with('success', 'Thêm danh mục dịch vụ thành công!');
@@ -49,17 +51,26 @@ class ServiceCategoryController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $serviceCategory->update([
-            'name' => $request->name,
-            'description' => $request->description,
-            'is_active' => $request->has('is_active'),
-        ]);
+        DB::transaction(function () use ($request, $serviceCategory) {
+            $oldName = $serviceCategory->name;
+            $serviceCategory->update([
+                'name' => $request->name,
+                'description' => $request->description,
+                'is_active' => $request->boolean('is_active'),
+            ]);
+            if ($oldName !== $serviceCategory->name) {
+                Service::where('type', $oldName)->update(['type' => $serviceCategory->name]);
+            }
+        });
 
         return redirect()->route('admin.service-categories.index')->with('success', 'Cập nhật danh mục dịch vụ thành công!');
     }
 
     public function destroy(ServiceCategory $serviceCategory)
     {
+        if (Service::where('type', $serviceCategory->name)->exists()) {
+            return back()->with('error', 'Không thể xóa danh mục đang được sử dụng.');
+        }
         $serviceCategory->delete();
         return redirect()->route('admin.service-categories.index')->with('success', 'Đã xóa danh mục dịch vụ!');
     }

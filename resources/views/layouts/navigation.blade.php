@@ -56,9 +56,9 @@
 
     <!-- Primary Taskbar Container -->
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex items-center justify-between h-16 gap-2">
+        <div class="flex items-center justify-between gap-2 py-2" style="min-height: 4rem">
             <!-- Left: Brand + Primary Navigation -->
-            <div class="flex items-center gap-3 lg:gap-4 shrink-0">
+            <div class="flex flex-1 min-w-0 items-center gap-3 lg:gap-4">
                 <!-- Logo phòng khám -->
                 <a href="{{ route('dashboard') }}" class="shrink-0 flex items-center gap-2.5 group focus:outline-none pr-3 border-r border-slate-200" title="Bảng điều khiển {{ $clinicSettings['clinic_name'] }}">
                     <div class="w-9 h-9 bg-[#0D7A68] rounded-xl flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform duration-200 shrink-0">
@@ -78,7 +78,7 @@
                 </a>
 
                 <!-- Desktop Navigation Pills -->
-                <div class="hidden md:flex items-center gap-1 shrink-0">
+                <div class="hidden md:flex min-w-0 flex-wrap items-center gap-1">
                     <x-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard') || request()->routeIs('admin.dashboard') || request()->routeIs('doctor.dashboard') || request()->routeIs('receptionist.dashboard')">
                         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
                         <span>Tổng quan</span>

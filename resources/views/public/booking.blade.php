@@ -91,7 +91,13 @@
                 @php
                     $selectedDoctorId = old('doctor_id', request('doctor_id', ''));
                     $selectedServiceId = old('service_id', request('service_id', ''));
-                    $initialAppointmentTime = old('appointment_time', \Carbon\Carbon::tomorrow()->format('Y-m-d\T09:00'));
+                    $requestedDate = request('date');
+                    $defaultDate = \Carbon\Carbon::tomorrow()->toDateString();
+                    if (is_string($requestedDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $requestedDate)
+                        && \Illuminate\Support\Facades\Validator::make(['date' => $requestedDate], ['date' => 'date_format:Y-m-d|after_or_equal:tomorrow'])->passes()) {
+                        $defaultDate = $requestedDate;
+                    }
+                    $initialAppointmentTime = old('appointment_time', $defaultDate . 'T09:00');
                     $serviceDurations = $services->mapWithKeys(fn($s) => [(string) $s->id => max(15, intval($s->duration_minutes ?? 30))])->toArray();
                 @endphp
 

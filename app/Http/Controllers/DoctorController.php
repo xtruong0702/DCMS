@@ -38,7 +38,9 @@ class DoctorController extends Controller
 
         $waitingCount = $todayAppointments->where('status', 'waiting')->count();
         $completedCount = $todayAppointments->where('status', 'completed')->count();
-        $totalToday = $todayAppointments->count();
+        $totalToday = $todayAppointments->filter(
+            fn ($appointment) => \Illuminate\Support\Carbon::parse($appointment->appointment_time)->isToday()
+        )->count();
 
         // Lấy ca đang khám (ưu tiên ca đã gán cho bác sĩ này)
         $inProgress = $todayAppointments->where('status', 'in_progress')->where('doctor_id', $doctorId)->first()

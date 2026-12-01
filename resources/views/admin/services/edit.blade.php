@@ -30,6 +30,9 @@
                                     <label for="type" class="block text-sm font-medium text-gray-700">Phân loại (Danh mục)</label>
                                     <select name="type" id="type" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
                                         <option value="">-- Chọn --</option>
+                                        @if($service->type && !$categories->contains('name', $service->type))
+                                            <option value="{{ $service->type }}" @selected(old('type', $service->type) === $service->type)>{{ $service->type }}</option>
+                                        @endif
                                         @foreach($categories as $category)
                                             <option value="{{ $category->name }}" {{ old('type', $service->type) == $category->name ? 'selected' : '' }}>{{ $category->name }}</option>
                                         @endforeach

@@ -29,11 +29,15 @@ class DentalAiChatController extends Controller
         $history = $validated['history'] ?? [];
 
         $services = Service::where('is_active', true)->orderBy('price')->get();
-        $doctors = Doctor::with('user')->whereHas('user')->orderBy('id')->get();
+        $doctors = Doctor::with('user')
+            ->whereHas('user', fn ($query) => $query->where('is_active', true)
+                ->whereHas('role', fn ($role) => $role->whereRaw('LOWER(name) = ?', ['doctor'])))
+            ->orderBy('id')->get();
         $clinicSettings = array_merge([
             'clinic_name' => 'Nha Khoa Smile',
             'clinic_address' => '204 Trần Duy Hưng, Yên Hòa, Cầu Giấy, Hà Nội',
             'clinic_hotline' => '0775 761 388',
+            'bank_id' => 'MB',
         ], SystemSetting::pluck('setting_value', 'setting_key')->toArray());
         foreach (['clinic_name' => 'Nha Khoa Smile', 'clinic_address' => '204 Trần Duy Hưng, Yên Hòa, Cầu Giấy, Hà Nội', 'clinic_hotline' => '0775 761 388'] as $key => $default) {
             if (!isset($clinicSettings[$key]) || trim((string) $clinicSettings[$key]) === '') {
@@ -45,7 +49,9 @@ class DentalAiChatController extends Controller
         $matched = $this->applyClinicSettings($this->analyzeIntent($userMessage, $history, $services, $doctors), $clinicSettings);
 
         // Ưu tiên Gemini AI nếu đã cấu hình GEMINI_API_KEY
-        $geminiReply = $this->tryGeminiReply($userMessage, $history, $services, $doctors, $clinicSettings);
+        $geminiReply = ($matched['is_schedule_reply'] ?? false)
+            ? null
+            : $this->tryGeminiReply($userMessage, $history, $services, $doctors, $clinicSettings);
 
         if ($geminiReply !== null) {
             $geminiReply = $this->replaceClinicText($geminiReply, $clinicSettings);
@@ -70,7 +76,7 @@ class DentalAiChatController extends Controller
         $response['reply'] = $this->replaceClinicText((string) ($response['reply'] ?? ''), $settings);
         $phoneDigits = preg_replace('/\D+/', '', (string) ($settings['clinic_hotline'] ?? ''));
 
-        foreach ($response['actions'] ?? [] as &$action) {
+        foreach ($response['actions'] as &$action) {
             if (!empty($action['label'])) {
                 $action['label'] = str_replace('0775 761 388', $settings['clinic_hotline'], $action['label']);
             }
@@ -82,6 +88,8 @@ class DentalAiChatController extends Controller
             }
         }
         unset($action);
+        $bank = trim((string) $settings['bank_id']);
+        $response['reply'] = str_replace('VietQR MBBank', $bank ? 'VietQR (' . $bank . ')' : 'VietQR', $response['reply']);
 
         return $response;
     }
@@ -341,11 +349,25 @@ PROMPT;
             ];
         }
 
-        // 6. Hỏi lịch trống của Bác sĩ (đọc lịch thật ngày mai từ DB!)
+        // 6. Hỏi lịch trống của Bác sĩ theo ngày yêu cầu
         if (Str::contains($normalized, ['lich trong', 'co trong khong', 'gio trong', 'ngay mai', 'lich bac si', 'khi nao trong'])) {
-            $tomorrow = Carbon::tomorrow();
-            $dateStr = $tomorrow->toDateString();
-            $dateLabel = $tomorrow->format('d/m/Y');
+            $requestedDate = Carbon::tomorrow();
+            $explicitDate = preg_match('~\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b~', $normalized, $date);
+            if ($explicitDate) {
+                [$year, $month, $day] = str_contains($date[0], '/')
+                    ? array_reverse(explode('/', $date[0]))
+                    : explode('-', $date[0]);
+                if (!checkdate((int) $month, (int) $day, (int) $year)) {
+                    return [
+                        'is_schedule_reply' => true,
+                        'reply' => 'Ngày bạn nhập không hợp lệ. Vui lòng nhập lại theo dạng ngày/tháng/năm.',
+                        'actions' => [],
+                    ];
+                }
+                $requestedDate = Carbon::createMidnightDate((int) $year, (int) $month, (int) $day);
+            }
+            $dateStr = $requestedDate->toDateString();
+            $dateLabel = $requestedDate->format('d/m/Y');
 
             $targetDoc = null;
             $cleanedForDocMatch = preg_replace('/\b(lich|gio|con|co|nao|khung gio|ngay mai)\s+trong\b/u', ' ', $normalized);
@@ -364,25 +386,45 @@ PROMPT;
             if ($targetDoc) {
                 $busy = Appointment::getDoctorBusySlots($targetDoc->id, $dateStr);
                 $docName = $targetDoc->user->name ?? 'Bác sĩ';
+                $coveredUntil = 8 * 60;
+                foreach ($busy as $slot) {
+                    if ($slot['start_minutes'] > $coveredUntil) {
+                        break;
+                    }
+                    $coveredUntil = max($coveredUntil, $slot['end_minutes']);
+                }
                 $busyText = empty($busy)
                     ? "hiện **còn trống toàn bộ khung giờ (08:00 – 20:00)**"
-                    : "đã có lịch ở khung giờ: **" . collect($busy)->map(fn ($s) => "{$s['start']}–{$s['end']}")->implode(', ') . "** (các khung giờ còn lại đều trống)";
+                    : "không nhận lịch trong các khung giờ: **" . collect($busy)->map(fn ($s) => "{$s['start']}–{$s['end']}")->implode(', ') . "**";
+                if ($coveredUntil >= 20 * 60) {
+                    return [
+                        'is_schedule_reply' => true,
+                        'reply' => "Bác sĩ **{$docName}** không còn khung giờ đặt lịch ngày **{$dateLabel}**. Anh/Chị có thể chọn ngày khác hoặc xem lịch của bác sĩ khác.",
+                        'actions' => [
+                            ['label' => '📅 Xem lịch bác sĩ khác', 'url' => route('public.booking', ['date' => $dateStr]), 'primary' => true],
+                        ],
+                    ];
+                }
 
                 return [
-                    'reply' => "Lịch làm việc ngày mai (**{$dateLabel}**) của **{$docName}**:\n\n"
+                    'is_schedule_reply' => true,
+                    'reply' => "Lịch làm việc ngày **{$dateLabel}** của **{$docName}**:\n\n"
                         . "• Bác sĩ {$busyText}.\n"
                         . "• Anh/Chị có thể bấm nút bên dưới để chọn đúng khung giờ mong muốn ngay ạ!",
                     'actions' => [
-                        ['label' => "📅 Đặt lịch với {$docName}", 'url' => $bookingUrl(null, $targetDoc), 'primary' => true],
+                        ['label' => "📅 Đặt lịch với {$docName}", 'url' => route('public.booking', ['doctor_id' => $targetDoc->id, 'date' => $dateStr]), 'primary' => true],
                     ],
                 ];
             }
 
+            $bookingDate = $explicitDate ? ['date' => $dateStr] : [];
             return [
+                'is_schedule_reply' => true,
                 'reply' => "Phòng khám mở cửa **08:00 – 20:00** tất cả các ngày (Thứ 2 – Chủ Nhật).\n\n"
+                    . ($explicitDate ? "Anh/Chị có thể chọn bác sĩ để xem khung giờ ngày **{$dateLabel}**.\n\n" : '')
                     . "• Khi vào trang **Đặt lịch Online**, Anh/Chị chỉ cần chọn **Bác sĩ** và **Ngày khám**, hệ thống sẽ **tự động hiển thị ngay các khung giờ đã kín / còn trống** theo thời gian thực!",
                 'actions' => [
-                    ['label' => '📅 Xem khung giờ trống & Đặt lịch', 'url' => route('public.booking'), 'primary' => true],
+                    ['label' => '📅 Xem khung giờ trống & Đặt lịch', 'url' => route('public.booking', $bookingDate), 'primary' => true],
                 ],
             ];
         }
@@ -495,7 +537,12 @@ PROMPT;
         }
 
         if ($currentTopic === 'ortho') {
-            $srv = $findService(['nieng rang']);
+            $specific = match (true) {
+                str_contains($normalized, 'comprehensive') => 'PKG-ORTHO-INVISALIGN-COMPREHENSIVE',
+                str_contains($normalized, 'invisalign lite') => 'PKG-ORTHO-INVISALIGN-LITE',
+                default => null,
+            };
+            $srv = $specific ? $services->firstWhere('service_code', $specific) : $findService(['nieng rang']);
             $doc = $findDoctor(['invisalign', 'chinh nha', 'uyen', 'ha']);
             $priceText = $srv ? number_format((float) $srv->price, 0, ',', '.') . ' đ' : 'vui lòng liên hệ phòng khám';
             $docName = $doc?->user?->name ?? 'ThS. BS. Mai Phương Uyên';
@@ -536,10 +583,11 @@ PROMPT;
             $srv = $findService(['laser whitening']);
             $doc = $findDoctor(['phuc hinh', 'rang su']);
             $priceText = $srv ? number_format((float) $srv->price, 0, ',', '.') . ' đ' : 'vui lòng liên hệ phòng khám';
+            $duration = $srv ? '~' . Appointment::resolveDurationMinutes($srv->id) . ' phút' : 'liên hệ để biết thời lượng';
 
             return [
                 'reply' => "**Tư vấn Tẩy trắng răng Laser Whitening:**\n\n"
-                    . "• **Chi phí niêm yết:** **{$priceText}** (hoàn tất trong **1 buổi ~60 phút**)\n"
+                    . "• **Chi phí niêm yết:** **{$priceText}** (thời lượng **{$duration}**)\n"
                     . "• Bật 2–3 tông màu sáng tự nhiên, sử dụng gel bảo vệ nướu an toàn và hạn chế tối đa ê buốt.\n"
                     . "• Bác sĩ sẽ kiểm tra men răng và làm sạch mảng bám trước khi chiếu đèn để màu răng đều đẹp nhất.",
                 'actions' => [

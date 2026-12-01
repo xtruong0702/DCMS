@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Exceptions\InvoiceStockException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -31,6 +32,12 @@ class Invoice extends Model
         return $this->hasMany(Payment::class);
     }
 
+    public function recordedVatRate(): float
+    {
+        $taxable = (float) $this->total_amount - (float) $this->discount;
+        return $taxable > 0 ? round((float) $this->vat_amount * 100 / $taxable, 2) : 0.0;
+    }
+
     /**
      * Tự động trừ số lượng tồn kho thuốc khi hóa đơn được thanh toán hoàn tất
      * (Bỏ qua những thuốc đã được trừ kho trực tiếp lúc Bác sĩ kê đơn có gắn medicine_id)
@@ -39,12 +46,13 @@ class Invoice extends Model
     {
         $this->loadMissing(['details.medicine', 'appointment.medicalRecord.prescription.details']);
 
-        $alreadyDeductedIds = [];
+        $alreadyDeducted = [];
         $prescription = $this->appointment->medicalRecord->prescription ?? null;
         if ($prescription && $prescription->details) {
             foreach ($prescription->details as $pDetail) {
                 if (!empty($pDetail->medicine_id)) {
-                    $alreadyDeductedIds[] = (int) $pDetail->medicine_id;
+                    $id = (int) $pDetail->medicine_id;
+                    $alreadyDeducted[$id] = ($alreadyDeducted[$id] ?? 0) + (int) $pDetail->quantity;
                 }
             }
         }
@@ -52,20 +60,28 @@ class Invoice extends Model
         $quantities = [];
         foreach ($this->details as $detail) {
             $medicineId = (int) $detail->medicine_id;
-            if (!$medicineId || in_array($medicineId, $alreadyDeductedIds, true)) {
+            if (!$medicineId) {
                 continue;
             }
             $quantities[$medicineId] = ($quantities[$medicineId] ?? 0) + max(1, (int) $detail->quantity);
         }
 
         $deductedCount = 0;
+        ksort($quantities);
         foreach ($quantities as $medicineId => $quantity) {
+            $quantity -= $alreadyDeducted[$medicineId] ?? 0;
+            if ($quantity <= 0) {
+                continue;
+            }
             $medicine = Medicine::whereKey($medicineId)->lockForUpdate()->first();
             if (!$medicine) {
                 continue;
             }
+            if ($medicine->expiry_date && \Illuminate\Support\Carbon::parse($medicine->expiry_date)->lt(today())) {
+                throw new InvoiceStockException("Thuốc [{$medicine->name}] đã hết hạn.");
+            }
             if ((int) $medicine->stock_quantity < $quantity) {
-                throw new \RuntimeException("Không đủ tồn kho thuốc [{$medicine->name}] để hoàn tất hóa đơn.");
+                throw new InvoiceStockException("Không đủ tồn kho thuốc [{$medicine->name}] để hoàn tất hóa đơn.");
             }
             $medicine->decrement('stock_quantity', $quantity);
             $deductedCount++;

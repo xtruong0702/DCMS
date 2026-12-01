@@ -89,7 +89,8 @@ class PublicController extends Controller
     protected function getAllDoctors()
     {
         return \App\Models\Doctor::with('user')
-            ->whereHas('user.role', fn ($query) => $query->whereRaw('LOWER(name) = ?', ['doctor']))
+            ->whereHas('user', fn ($query) => $query->where('is_active', true)
+                ->whereHas('role', fn ($role) => $role->whereRaw('LOWER(name) = ?', ['doctor'])))
             ->orderBy('id')
             ->get();
     }
@@ -198,7 +199,7 @@ class PublicController extends Controller
 
         $parsedTime = \Carbon\Carbon::parse($request->appointment_time);
         $hourMinute = $parsedTime->format('H:i');
-        if ($hourMinute < '08:00' || $hourMinute > '20:00') {
+        if ($hourMinute < '08:00' || $parsedTime->copy()->addMinutes(Appointment::resolveDurationMinutes($request->service_id))->gt($parsedTime->copy()->setTime(20, 0))) {
             return back()->withInput()->withErrors([
                 'appointment_time' => 'Vui lòng chọn giờ hẹn trong khung giờ làm việc của phòng khám (08:00 - 20:00).'
             ]);
@@ -208,6 +209,10 @@ class PublicController extends Controller
             $request->filled('doctor_id') ? (int) $request->doctor_id : null,
             function () use ($request, $parsedTime) {
             if ($request->filled('doctor_id')) {
+                if (!\App\Models\Doctor::whereKey($request->doctor_id)->whereHas('user', fn ($query) => $query->where('is_active', true)
+                    ->whereHas('role', fn ($role) => $role->whereRaw('LOWER(name) = ?', ['doctor'])))->exists()) {
+                    return ['unavailable' => true];
+                }
                 $conflict = Appointment::findDoctorConflict(
                     (int) $request->doctor_id,
                     $parsedTime,
@@ -280,7 +285,10 @@ class PublicController extends Controller
             return ['conflict' => null];
         });
 
-        if ($bookingResult['conflict']) {
+        if (!empty($bookingResult['unavailable'])) {
+            return back()->withInput()->withErrors(['doctor_id' => 'Bác sĩ đã chọn hiện không nhận lịch.']);
+        }
+        if (!empty($bookingResult['conflict'])) {
             $conflict = $bookingResult['conflict'];
             return back()->withInput()->withErrors([
                 'doctor_id' => "Bác sĩ bạn chọn đã có lịch hẹn trong khung giờ {$conflict['start']} – {$conflict['end']} ({$conflict['duration']} phút). Vui lòng chọn khung giờ khác hoặc bác sĩ khác."

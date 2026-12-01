@@ -81,6 +81,8 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
     Route::post('/seed-demo-data', function () {
+        abort_if(app()->isProduction(), 403);
+
         try {
             \Illuminate\Support\Facades\Artisan::call('db:seed', ['--force' => true]);
             return back()->with('success', 'Đã tự động nạp thành công toàn bộ danh sách Bệnh nhân, Bác sĩ, Lễ tân và Lịch sử khám mẫu vào hệ thống!');

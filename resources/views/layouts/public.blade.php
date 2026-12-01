@@ -91,16 +91,16 @@
                 <div class="flex justify-between items-center h-18 py-3">
 
                     <!-- Clinic Brand Logo -->
-                    <a href="{{ route('home') }}" class="flex-shrink-0 flex items-center gap-3 group">
-                        <div class="w-10 h-10 bg-[#0f3e36] rounded-xl flex items-center justify-center text-[#f3e5ab] shadow-md shadow-[#0f3e36]/15 group-hover:scale-105 transition-transform">
+                    <a href="{{ route('home') }}" class="min-w-0 flex items-center gap-3 group lg:shrink-0">
+                        <div class="w-10 h-10 shrink-0 bg-[#0f3e36] rounded-xl flex items-center justify-center text-[#f3e5ab] shadow-md shadow-[#0f3e36]/15 group-hover:scale-105 transition-transform">
                             <!-- Clean Dental/Medical Cross Icon -->
                             <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/>
                             </svg>
                         </div>
-                        <div class="flex flex-col">
-                            <span class="font-heading-clinic font-bold text-xl tracking-tight text-[#0f3e36] leading-none group-hover:opacity-85 transition-opacity">{{ $clinicSettings['clinic_name'] }}</span>
-                            <span class="text-[10px] font-semibold uppercase tracking-wider text-[#0f3e36]/70 mt-1">Phòng Khám Răng Hàm Mặt • DCMS</span>
+                        <div class="flex min-w-0 flex-col">
+                            <span class="truncate font-heading-clinic font-bold text-xl tracking-tight text-[#0f3e36] leading-none group-hover:opacity-85 transition-opacity">{{ $clinicSettings['clinic_name'] }}</span>
+                            <span class="truncate text-[10px] font-semibold uppercase tracking-wider text-[#0f3e36]/70 mt-1">Phòng Khám Răng Hàm Mặt • DCMS</span>
                         </div>
                     </a>
 
@@ -209,7 +209,7 @@
                     </div>
 
                     <!-- Mobile Right Icons -->
-                    <div class="flex sm:hidden items-center gap-2">
+                    <div class="flex shrink-0 sm:hidden items-center gap-2">
                         <button type="button" data-theme-toggle aria-label="Chuyển giao diện Sáng / Tối"
                             class="theme-toggle-btn p-2 rounded-xl bg-white text-slate-600 border border-slate-200/40">
                             <svg class="w-5 h-5 theme-icon-moon" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -128,6 +128,14 @@ class AppointmentController extends Controller
         $conflict = Appointment::withDoctorScheduleLock(
             array_filter([$appointment->doctor_id, $request->doctor_id]),
             function () use ($request, $appointment, $parsedTime, $dateTime) {
+                $appointment = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+                if ((int) $appointment->patient_id !== (int) $request->patient_id
+                    && ($appointment->medicalRecord()->exists() || $appointment->invoice()->exists())) {
+                    return ['history' => true];
+                }
+                if ((int) $appointment->doctor_id !== (int) $request->doctor_id && $appointment->medicalRecord()->exists()) {
+                    return ['history' => true];
+                }
                 if ($request->doctor_id && in_array($request->status, ['pending', 'confirmed', 'waiting', 'in_progress'])) {
                     $conflict = Appointment::findDoctorConflict(
                         (int) $request->doctor_id,
@@ -152,6 +160,9 @@ class AppointmentController extends Controller
             }
         );
 
+        if (!empty($conflict['history'])) {
+            return back()->withInput()->withErrors(['patient_id' => 'Không thể đổi bệnh nhân hoặc bác sĩ khi lịch đã có dữ liệu liên quan.']);
+        }
         if ($conflict) {
             return back()->withInput()->withErrors([
                 'doctor_id' => "Bác sĩ đã có lịch hẹn trong khung giờ {$conflict['start']} – {$conflict['end']} ({$conflict['duration']} phút)."
@@ -163,7 +174,17 @@ class AppointmentController extends Controller
 
     public function destroy(Appointment $appointment)
     {
-        $appointment->delete();
+        $deleted = \Illuminate\Support\Facades\DB::transaction(function () use ($appointment) {
+            $appointment = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+            if ($appointment->status === 'completed' || $appointment->medicalRecord()->exists() || $appointment->invoice()->exists()) {
+                return false;
+            }
+
+            return $appointment->delete();
+        });
+        if (!$deleted) {
+            return back()->with('error', 'Không thể xóa lịch đã hoàn tất hoặc có bệnh án, hóa đơn.');
+        }
         return redirect()->route('admin.appointments.index')->with('success', 'Đã xóa lịch hẹn!');
     }
 }

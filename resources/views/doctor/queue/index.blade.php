@@ -35,7 +35,7 @@
             @endif
 
             <!-- KHỐI CA ĐANG KHÁM (NẾU CÓ) -->
-            @if($inProgressAppointment)
+            @foreach($inProgressAppointments as $inProgressAppointment)
                 <div class="bg-gradient-to-r from-[#095246] via-[#0D7A68] to-[#0A4B40] rounded-2xl p-6 text-white shadow-xs border border-teal-800 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                     <div class="flex items-center gap-4">
                         <div class="w-12 h-12 rounded-xl bg-white/10 backdrop-blur flex items-center justify-center text-2xl shrink-0">
@@ -59,7 +59,7 @@
                         </a>
                     </div>
                 </div>
-            @endif
+            @endforeach
 
             <!-- DANH SÁCH BỆNH NHÂN ĐANG CHỜ KHÁM (WAITING) -->
             <div class="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">

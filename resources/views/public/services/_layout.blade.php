@@ -210,7 +210,7 @@
                                     <td class="py-3.5 px-4 text-center font-semibold text-slate-700 whitespace-nowrap">{{ $row['warranty'] }}</td>
                                     <td class="py-3.5 px-4 text-right font-heading-clinic font-extrabold text-[#0f3e36] whitespace-nowrap tabular-nums">{{ $row['price'] }}</td>
                                     <td class="py-3.5 px-4 text-right whitespace-nowrap">
-                                        <a href="#service-booking-form" onclick="document.querySelector('#service-booking-form select[name=service_id]').value='{{ $row['service_id'] ?? '' }}'" class="btn-press {{ !empty($row['featured']) ? 'gold-btn-shimmer' : 'btn-clinic-primary' }} inline-flex items-center px-3.5 py-1.5 rounded-lg text-[11px] font-bold">
+                                        <a href="{{ route('public.booking', ['service_id' => $row['service_id'] ?? null]) }}" class="btn-press {{ !empty($row['featured']) ? 'gold-btn-shimmer' : 'btn-clinic-primary' }} inline-flex items-center px-3.5 py-1.5 rounded-lg text-[11px] font-bold">
                                             Chọn
                                         </a>
                                     </td>

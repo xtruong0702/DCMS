@@ -36,8 +36,8 @@ class AppServiceProvider extends ServiceProvider
                     'vat_percentage' => '10',
                     'currency_unit' => 'VNĐ',
                     'bank_id' => 'MB',
-                    'bank_account_no' => '1626262696969',
-                    'bank_account_name' => 'PHAM XUAN TRUONG',
+                    'bank_account_no' => '',
+                    'bank_account_name' => '',
                 ];
 
                 try {

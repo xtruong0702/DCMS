@@ -71,8 +71,12 @@ class NotificationController extends Controller
 
         // 8. Yêu cầu Tư vấn / Liên hệ từ Website (Dành cho Lễ tân & Admin)
         $contactInquiries = collect();
+        $pendingInquiryCount = 0;
         if (in_array($role, ['admin', 'receptionist'])) {
-            $contactInquiries = \App\Support\ContactInquiryStore::all()->take(15);
+            $inquiries = \App\Support\ContactInquiryStore::query();
+            $pendingInquiryCount = (clone $inquiries)->where('status', 'pending')->count();
+            $contactInquiries = $inquiries->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
+                ->latest()->orderBy('id')->paginate(15, ['*'], 'contact_page')->withQueryString();
         }
 
         $totalNotificationsCount = $waitingList->count()
@@ -81,7 +85,7 @@ class NotificationController extends Controller
             + $overdueList->count()
             + $unpaidInvoices->count()
             + $lowStockMedicines->count()
-            + $contactInquiries->where('status', 'pending')->count();
+            + $pendingInquiryCount;
 
         return view('system.notifications.index', compact(
             'role',
@@ -93,6 +97,7 @@ class NotificationController extends Controller
             'unpaidInvoices',
             'lowStockMedicines',
             'contactInquiries',
+            'pendingInquiryCount',
             'totalNotificationsCount'
         ));
     }
@@ -100,14 +105,18 @@ class NotificationController extends Controller
     public function resolveInquiry($id)
     {
         $user = auth()->user();
-        \App\Support\ContactInquiryStore::resolve($id, $user->name ?? 'Lễ tân');
+        if (!\App\Support\ContactInquiryStore::resolve($id, $user->name ?? 'Lễ tân')) {
+            return back()->with('error', 'Yêu cầu không tồn tại hoặc đã được xử lý.');
+        }
 
         return back()->with('success', 'Đã đánh dấu yêu cầu tư vấn là "Đã gọi tư vấn"!');
     }
 
     public function destroyInquiry($id)
     {
-        \App\Support\ContactInquiryStore::delete($id);
+        if (!\App\Support\ContactInquiryStore::delete($id)) {
+            return back()->with('error', 'Yêu cầu liên hệ không còn tồn tại.');
+        }
 
         return back()->with('success', 'Đã xóa yêu cầu liên hệ khỏi danh sách!');
     }

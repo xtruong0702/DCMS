@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\InvoiceStockException;
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Models\Payment;
@@ -18,6 +19,7 @@ class PaymentWebhookController extends Controller
      */
     public function handleWebhook(Request $request): JsonResponse
     {
+        $isPayOs = $request->routeIs('api.webhooks.payos');
         Log::info('Payment webhook received.', [
             'provider' => $request->route()?->getName(),
             'has_reference' => $request->filled('referenceCode') || $request->filled('id') || $request->filled('data.reference'),
@@ -25,7 +27,18 @@ class PaymentWebhookController extends Controller
 
         // Kiểm tra API Key / Token (bắt buộc trên môi trường không phải local)
         $configuredApiKey = config('services.sepay.api_key') ?? env('SEPAY_API_KEY');
-        if (empty($configuredApiKey) && !app()->isLocal()) {
+        if ($isPayOs) {
+            $checksum = config('services.payos.checksum_key');
+            if (!$checksum) {
+                return response()->json(['success' => false, 'message' => 'PayOS webhook authentication is not configured.'], 503);
+            }
+            if (!$this->hasValidPayOsSignature($request, $checksum)) {
+                return response()->json(['success' => false, 'message' => 'Invalid PayOS webhook signature.'], 401);
+            }
+            if ($request->input('success') !== true || $request->input('code') !== '00' || $request->input('data.code') !== '00') {
+                return response()->json(['success' => true, 'message' => 'Skipped unsuccessful PayOS event.']);
+            }
+        } elseif (empty($configuredApiKey) && !app()->isLocal()) {
             Log::error('Payment Webhook rejected: SEPAY_API_KEY is not configured.');
             return response()->json([
                 'success' => false,
@@ -33,13 +46,16 @@ class PaymentWebhookController extends Controller
             ], 503);
         }
 
-        if (!empty($configuredApiKey)) {
-            $receivedToken = (string) (
+        if (!$isPayOs && !empty($configuredApiKey)) {
+            $receivedToken = (
                 $request->header('Authorization')
                 ?? $request->header('X-Api-Key')
                 ?? $request->input('api_key')
                 ?? ''
             );
+            if (!is_string($receivedToken)) {
+                return response()->json(['success' => false, 'message' => 'Invalid webhook credentials.'], 401);
+            }
 
             // Xử lý tiền tố "Apikey " hoặc "Bearer " nếu có
             if (str_starts_with($receivedToken, 'Apikey ')) {
@@ -57,7 +73,11 @@ class PaymentWebhookController extends Controller
         }
 
         // 0. Bỏ qua giao dịch tiền RA (transferType = 'out') từ SePay (ví dụ hoàn tiền)
-        $transferType = strtolower(trim((string) ($request->input('transferType') ?? $request->input('data.transferType') ?? 'in')));
+        $transferType = $request->input('transferType') ?? $request->input('data.transferType') ?? 'in';
+        if (!is_string($transferType)) {
+            return response()->json(['success' => false, 'message' => 'Kiểu giao dịch không hợp lệ.'], 422);
+        }
+        $transferType = strtolower(trim($transferType));
         if ($transferType !== '' && $transferType !== 'in') {
             return response()->json([
                 'success' => true,
@@ -71,6 +91,10 @@ class PaymentWebhookController extends Controller
             ?? $request->input('data.description')
             ?? $request->input('orderCode')
             ?? '';
+        if (!is_scalar($content) || ($request->filled('invoice_code') && !is_scalar($request->input('invoice_code')))
+            || ($request->filled('data.orderCode') && !is_scalar($request->input('data.orderCode')))) {
+            return response()->json(['success' => false, 'message' => 'Nội dung hoặc mã hóa đơn không hợp lệ.'], 422);
+        }
 
         // 2. Trích xuất số tiền chuyển (bắt buộc > 0)
         $rawAmount =
@@ -83,7 +107,7 @@ class PaymentWebhookController extends Controller
         }
         $amount = (float) $rawAmount;
 
-        if ($amount <= 0) {
+        if ($amount <= 0 || round($amount, 2) !== $amount) {
             return response()->json([
                 'success' => false,
                 'message' => 'Số tiền giao dịch không hợp lệ (phải lớn hơn 0).'
@@ -117,8 +141,12 @@ class PaymentWebhookController extends Controller
             ], 422);
         }
         $paymentMethodLabel = $gateway;
-        $provider = (string) ($request->route()?->getName() ?? 'api.payment.webhook');
-        $gatewayReference = hash('sha256', mb_strtolower($provider) . ':' . $referenceCode);
+        $provider = $isPayOs ? 'api.webhooks.payos' : 'api.webhooks.sepay';
+        $gatewayReference = hash('sha256', $provider . ':' . $referenceCode);
+        $references = [$gatewayReference];
+        if (!$isPayOs) {
+            $references[] = hash('sha256', 'api.payment.webhook:' . $referenceCode);
+        }
 
         // 4. Tìm mã hóa đơn (invoice_code) trong nội dung chuyển khoản
         $invoiceCode = null;
@@ -139,7 +167,7 @@ class PaymentWebhookController extends Controller
 
         // 5-7. Khóa dòng hóa đơn trong Transaction để chống thanh toán trùng lặp (race condition & webhook retry)
         try {
-            $result = DB::transaction(function () use ($invoiceCode, $paymentMethodLabel, $gatewayReference, $amount) {
+            $result = DB::transaction(function () use ($invoiceCode, $paymentMethodLabel, $gatewayReference, $references, $amount) {
             $invoice = Invoice::where('invoice_code', $invoiceCode)->lockForUpdate()->first();
 
             if (!$invoice) {
@@ -150,12 +178,19 @@ class PaymentWebhookController extends Controller
             }
 
             if ($gatewayReference !== null) {
-                $priorPayment = Payment::where('gateway_reference', $gatewayReference)->first();
+                $priorPayment = Payment::whereIn('gateway_reference', $references)->first();
                 if ($priorPayment) {
                     if ((int) $priorPayment->invoice_id !== (int) $invoice->id) {
                         return ['code' => 409, 'payload' => [
                             'success' => false,
                             'message' => 'Mã giao dịch đã được ghi nhận cho một hóa đơn khác.',
+                        ]];
+                    }
+
+                    if (round((float) $priorPayment->amount, 2) !== $amount) {
+                        return ['code' => 409, 'payload' => [
+                            'success' => false,
+                            'message' => 'Số tiền không khớp giao dịch đã ghi nhận. Cần đối soát.',
                         ]];
                     }
 
@@ -185,7 +220,7 @@ class PaymentWebhookController extends Controller
             }
 
             $totalPaidBefore = (float) $invoice->payments()->where('status', 'completed')->sum('amount');
-            $remaining = max(0, (float) $invoice->final_amount - $totalPaidBefore);
+            $remaining = max(0, round((float) $invoice->final_amount - $totalPaidBefore, 2));
             if ($amount > $remaining) {
                 return ['code' => 422, 'payload' => [
                     'success' => false,
@@ -205,7 +240,7 @@ class PaymentWebhookController extends Controller
             $totalPaid = floatval($invoice->payments()->where('status', 'completed')->sum('amount'));
             $deductedCount = 0;
 
-            if ($totalPaid >= floatval($invoice->final_amount)) {
+            if (round($totalPaid, 2) >= round((float) $invoice->final_amount, 2)) {
                 $invoice->update(['status' => 'paid']);
                 $deductedCount = $invoice->deductMedicineStock();
             }
@@ -222,6 +257,8 @@ class PaymentWebhookController extends Controller
                 'deducted_medicines' => $deductedCount
             ]];
             });
+        } catch (InvoiceStockException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 422);
         } catch (QueryException $exception) {
             // A unique reference can race across two webhook requests. Treat the
             // second delivery as a retry only when it belongs to this invoice.
@@ -231,7 +268,8 @@ class PaymentWebhookController extends Controller
             if (!$priorPayment) {
                 throw $exception;
             }
-            if ((int) $priorPayment->invoice_id !== (int) Invoice::where('invoice_code', $invoiceCode)->value('id')) {
+            $current = Invoice::where('invoice_code', $invoiceCode)->first();
+            if ((int) $priorPayment->invoice_id !== (int) $current?->id || round((float) $priorPayment->amount, 2) !== $amount) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Mã giao dịch đã được ghi nhận cho một hóa đơn khác.',
@@ -241,11 +279,32 @@ class PaymentWebhookController extends Controller
                 'success' => true,
                 'message' => 'Giao dịch đã được ghi nhận trước đó.',
                 'invoice_code' => $invoiceCode,
-                'status' => 'paid',
+                'status' => $current->status,
             ]);
         }
 
         return response()->json($result['payload'], $result['code']);
+    }
+
+    private function hasValidPayOsSignature(Request $request, string $checksum): bool
+    {
+        $payload = json_decode($request->getContent(), true);
+        $data = $payload['data'] ?? null;
+        $signature = $payload['signature'] ?? null;
+        if (!is_array($data) || !$data || !is_string($signature)) {
+            return false;
+        }
+
+        ksort($data, SORT_STRING);
+        $fields = [];
+        foreach ($data as $key => $value) {
+            if (!is_scalar($value) && $value !== null) {
+                return false;
+            }
+            $fields[] = $key . '=' . (in_array($value, ['null', 'undefined'], true) ? '' : (string) $value);
+        }
+
+        return hash_equals(hash_hmac('sha256', implode('&', $fields), $checksum), $signature);
     }
 
     /**

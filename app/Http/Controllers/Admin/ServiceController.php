@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Support\Facades\DB;
 use App\Models\Service;
 use App\Models\ServiceCategory;
 use Illuminate\Http\Request;
@@ -73,15 +74,25 @@ class ServiceController extends Controller
             'description' => 'nullable|string',
         ]);
 
-        $service->update([
-            'service_code' => $request->service_code,
-            'name' => $request->name,
-            'type' => $request->type,
-            'price' => $request->price,
-            'duration_minutes' => $request->duration_minutes,
-            'description' => $request->description,
-            'is_active' => $request->has('is_active'),
-        ]);
+        DB::transaction(function () use ($request, $service) {
+            $service->update([
+                'service_code' => $request->service_code,
+                'name' => $request->name,
+                'type' => $request->type,
+                'price' => $request->price,
+                'duration_minutes' => $request->duration_minutes,
+                'description' => $request->description,
+                'is_active' => $request->has('is_active'),
+            ]);
+            $pairedCode = match ($service->service_code) {
+                'SV005' => 'PKG-WHITENING-LASER',
+                'PKG-WHITENING-LASER' => 'SV005',
+                default => null,
+            };
+            if ($pairedCode) {
+                Service::where('service_code', $pairedCode)->update(['price' => $service->price]);
+            }
+        }, 3);
 
         return redirect()->route('admin.services.index')->with('success', 'Cập nhật dịch vụ thành công!');
     }

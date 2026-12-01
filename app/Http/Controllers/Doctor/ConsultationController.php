@@ -52,6 +52,10 @@ class ConsultationController extends Controller
             'status' => 'nullable|in:confirmed,waiting,in_progress,completed,cancelled',
         ]);
 
+        if ($request->input('status') === 'completed') {
+            return $this->complete($id);
+        }
+
         $appointment = Appointment::findOrFail($id);
         $doctorId = auth()->user()->doctor->id ?? null;
         if (!$doctorId) {
@@ -195,6 +199,10 @@ class ConsultationController extends Controller
                 return ['error' => 'forbidden'];
             }
 
+            if (in_array($appointment->status, ['cancelled', 'no_show'], true)) {
+                return ['error' => 'closed'];
+            }
+
             if (!$appointment->doctor_id) {
                 $conflict = Appointment::findDoctorConflict(
                     (int) $doctorId,
@@ -304,7 +312,7 @@ class ConsultationController extends Controller
                     'discount' => 0,
                     'vat_amount' => $vatAmount,
                     'final_amount' => $finalAmount,
-                    'status' => 'unpaid',
+                    'status' => round($finalAmount, 2) === 0.0 ? 'paid' : 'unpaid',
                 ]);
 
                 foreach ($items as $it) {
@@ -327,6 +335,9 @@ class ConsultationController extends Controller
         }
         if ($result === ['error' => 'conflict']) {
             return back()->with('error', 'Khung giờ đã được xếp cho cuộc hẹn khác. Vui lòng liên hệ lễ tân để điều phối.');
+        }
+        if ($result === ['error' => 'closed']) {
+            return back()->with('error', 'Không thể hoàn thành lịch khám đã hủy hoặc vắng mặt.');
         }
 
         return redirect()->route('doctor.dashboard')->with('success', 'Đã hoàn thành ca khám và tự động chuyển hóa đơn sang bộ phận Thu ngân!');

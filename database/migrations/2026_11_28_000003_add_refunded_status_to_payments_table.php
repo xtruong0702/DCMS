@@ -27,6 +27,11 @@ return new class extends Migration
         if ($driver === 'mysql' || $driver === 'mariadb') {
             DB::statement("UPDATE `payments` SET `status` = 'failed' WHERE `status` = 'refunded'");
             DB::statement("ALTER TABLE `payments` MODIFY COLUMN `status` ENUM('pending', 'completed', 'failed') NOT NULL DEFAULT 'completed'");
+        } else {
+            DB::table('payments')->where('status', 'refunded')->update(['status' => 'failed']);
+            Schema::table('payments', function (Blueprint $table) {
+                $table->enum('status', ['pending', 'completed', 'failed'])->default('completed')->change();
+            });
         }
     }
 };

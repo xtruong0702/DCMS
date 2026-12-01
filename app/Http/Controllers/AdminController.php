@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\Patient;
-use App\Models\Doctor;
+use App\Models\DoctorSchedule;
 use App\Models\Appointment;
 use App\Models\Invoice;
 use App\Models\Medicine;
@@ -33,7 +33,13 @@ class AdminController extends Controller
 
         // Thống kê quản trị tổng thể
         $data = [
-            'total_doctors' => Doctor::count(),
+            'total_doctors' => DoctorSchedule::whereDate('date', today())
+                ->whereIn('status', ['available', 'booked'])
+                ->where('start_time', '<=', now()->format('H:i:s'))
+                ->where('end_time', '>', now()->format('H:i:s'))
+                ->whereHas('doctor.user', fn ($query) => $query->where('is_active', true)
+                    ->whereHas('role', fn ($role) => $role->whereRaw('LOWER(name) = ?', ['doctor'])))
+                ->distinct()->count('doctor_id'),
             'total_patients' => Patient::count(),
             'today_appointments' => Appointment::whereDate('appointment_time', today())->count(),
             'pending_appointments' => Appointment::where('status', 'pending')->count(),

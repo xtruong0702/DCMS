@@ -120,8 +120,28 @@
                 </div>
             </div>
 
+            @if($record->treatment_plan)
+                <section class="mb-6">
+                    <h4 class="font-bold text-slate-800">Kế hoạch điều trị</h4>
+                    <p class="mt-2 whitespace-pre-line text-slate-700">{{ $record->treatment_plan }}</p>
+                </section>
+            @endif
+            @php($teeth = json_decode($record->teeth_data ?? '{}', true))
+            @if(is_array($teeth) && $teeth)
+                <section class="mb-6">
+                    <h4 class="font-bold text-slate-800">Ghi chú sơ đồ răng</h4>
+                    <ul class="mt-2 space-y-1 text-slate-700">
+                        @foreach($teeth as $tooth => $detail)
+                            @if(is_array($detail) && is_string($detail['note'] ?? null) && $detail['note'] !== '')
+                                <li>Răng {{ $tooth }} · {{ $detail['note'] }}</li>
+                            @endif
+                        @endforeach
+                    </ul>
+                </section>
+            @endif
+
             <!-- Prescription alert if exists -->
-            @if($record->prescription)
+            @if($record->prescription?->details->isNotEmpty())
             <div class="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-6 flex flex-col sm:flex-row justify-between items-center gap-4 shadow-inner">
                 <div class="flex items-center gap-4">
                     <div class="w-12 h-12 bg-white rounded-full flex items-center justify-center text-amber-500 shadow-sm border border-amber-100">
@@ -132,7 +152,7 @@
                         <p class="text-sm text-amber-700 font-medium">Vui lòng xem chi tiết đơn thuốc và hướng dẫn sử dụng.</p>
                     </div>
                 </div>
-                <a href="{{ route('patient.prescriptions.show', $record->id) }}" class="whitespace-nowrap bg-amber-500 hover:bg-amber-600 text-white px-6 py-3 rounded-xl font-bold shadow-lg shadow-amber-500/30 transition-all hover:-translate-y-0.5">
+                <a href="{{ route('patient.prescriptions.show', $record->prescription->id) }}" class="whitespace-nowrap bg-amber-500 hover:bg-amber-600 text-white px-6 py-3 rounded-xl font-bold shadow-lg shadow-amber-500/30 transition-all hover:-translate-y-0.5">
                     Xem Đơn Thuốc
                 </a>
             </div>

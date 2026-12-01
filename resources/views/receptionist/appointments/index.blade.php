@@ -157,6 +157,7 @@
                         </tbody>
                     </table>
                 </div>
+                <div class="p-4">{{ $appointments->withQueryString()->links() }}</div>
             </div>
         </div>
     </div>

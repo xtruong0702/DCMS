@@ -217,9 +217,7 @@ class StaffController extends Controller
             if ($oldRoleId != $request->role_id) {
                 $oldRole = Role::find($oldRoleId);
                 $oldRoleName = strtolower($oldRole->name ?? '');
-                if ($oldRoleName === 'doctor') {
-                    $staff->doctor()->delete();
-                } elseif ($oldRoleName === 'receptionist') {
+                if ($oldRoleName === 'receptionist') {
                     $staff->receptionist()->delete();
                 }
             }
@@ -248,6 +246,11 @@ class StaffController extends Controller
     {
         if (auth()->id() === $staff->id) {
             return redirect()->route('admin.staff.index')->with('error', 'Bạn không thể tự xóa tài khoản Quản trị viên đang đăng nhập!');
+        }
+
+        if ($staff->doctor && ($staff->doctor->appointments()->exists() || $staff->doctor->medicalRecords()->exists()
+            || \App\Models\DoctorSchedule::where('doctor_id', $staff->doctor->id)->exists())) {
+            return back()->with('error', 'Tài khoản có lịch sử khám hoặc lịch trực. Hãy khóa tài khoản để giữ dữ liệu.');
         }
 
         $staff->delete();

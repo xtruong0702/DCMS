@@ -35,14 +35,7 @@ class AppointmentController extends Controller
         $selectedPatientId = $request->input('patient_id');
 
         if (!$selectedPatientId && $request->filled('phone') && $request->filled('name')) {
-            $patient = Patient::firstOrCreate(
-                ['phone' => trim($request->phone)],
-                [
-                    'patient_code' => 'BN' . date('YmdHis') . random_int(100, 999),
-                    'name' => trim($request->name),
-                ]
-            );
-            $selectedPatientId = $patient->id;
+            $selectedPatientId = Patient::where('phone', trim($request->phone))->value('id');
         }
 
         $patients = Patient::latest()->get();
@@ -186,6 +179,14 @@ class AppointmentController extends Controller
         $conflict = Appointment::withDoctorScheduleLock(
             array_filter([$appointment->doctor_id, $targetDoctorId]),
             function () use ($request, $appointment, $updateData, $isChangingDoctorOrTime, $targetDoctorId, $targetTime, $targetServiceId) {
+                $appointment = Appointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+                if ($appointment->status === 'completed' && $request->status !== 'completed' && $appointment->invoice()->exists()) {
+                    return ['history' => true];
+                }
+                if (array_key_exists('doctor_id', $updateData) && (int) $appointment->doctor_id !== (int) $updateData['doctor_id']
+                    && $appointment->medicalRecord()->exists()) {
+                    return ['history' => true];
+                }
                 if ($isChangingDoctorOrTime && $targetDoctorId && $targetTime && in_array($request->status, ['pending', 'confirmed', 'waiting', 'in_progress'])) {
                     $conflict = Appointment::findDoctorConflict(
                         (int) $targetDoctorId,
@@ -203,6 +204,9 @@ class AppointmentController extends Controller
             }
         );
 
+        if (!empty($conflict['history'])) {
+            return back()->withInput()->with('error', 'Không thể đổi bác sĩ hoặc mở lại lịch khi ca đã có bệnh án hoặc hóa đơn.');
+        }
         if ($conflict) {
             return back()->withInput()->withErrors([
                 'doctor_id' => "Bác sĩ này đã có lịch hẹn trong khung giờ {$conflict['start']} – {$conflict['end']} ({$conflict['duration']} phút)."

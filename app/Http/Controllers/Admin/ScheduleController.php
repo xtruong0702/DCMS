@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Appointment;
 use App\Models\Doctor;
 use App\Models\DoctorSchedule;
 use Illuminate\Http\Request;
@@ -35,7 +36,7 @@ class ScheduleController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'doctor_id' => 'required|exists:doctors,id',
             'date' => 'required|date|after_or_equal:today',
             'shift' => 'required|in:morning,afternoon,evening',
@@ -44,17 +45,9 @@ class ScheduleController extends Controller
             'status' => 'required|in:available,booked,time_off',
         ]);
 
-        // Check if there is already a schedule for this doctor on this date and shift
-        $exists = DoctorSchedule::where('doctor_id', $request->doctor_id)
-            ->where('date', $request->date)
-            ->where('shift', $request->shift)
-            ->exists();
-
-        if ($exists) {
-            return back()->withInput()->withErrors(['shift' => 'Bác sĩ này đã có lịch trực trong ca này!']);
+        if (!$this->saveSchedule($validated)) {
+            return back()->withInput()->withErrors(['shift' => 'Ca trực trùng hoặc chồng giờ với ca đã có.']);
         }
-
-        DoctorSchedule::create($request->all());
 
         return redirect()->route('admin.schedules.index')->with('success', 'Đã thêm lịch trực thành công!');
     }
@@ -67,7 +60,7 @@ class ScheduleController extends Controller
 
     public function update(Request $request, DoctorSchedule $schedule)
     {
-        $request->validate([
+        $validated = $request->validate([
             'doctor_id' => 'required|exists:doctors,id',
             'date' => 'required|date',
             'shift' => 'required|in:morning,afternoon,evening',
@@ -76,18 +69,9 @@ class ScheduleController extends Controller
             'status' => 'required|in:available,booked,time_off',
         ]);
 
-        // Check for duplicates excluding the current schedule
-        $exists = DoctorSchedule::where('doctor_id', $request->doctor_id)
-            ->where('date', $request->date)
-            ->where('shift', $request->shift)
-            ->where('id', '!=', $schedule->id)
-            ->exists();
-
-        if ($exists) {
-            return back()->withInput()->withErrors(['shift' => 'Bác sĩ này đã có lịch trực trong ca này!']);
+        if (!$this->saveSchedule($validated, $schedule)) {
+            return back()->withInput()->withErrors(['shift' => 'Ca trực trùng hoặc chồng giờ với ca đã có.']);
         }
-
-        $schedule->update($request->all());
 
         return redirect()->route('admin.schedules.index')->with('success', 'Đã cập nhật lịch trực!');
     }
@@ -96,5 +80,28 @@ class ScheduleController extends Controller
     {
         $schedule->delete();
         return redirect()->route('admin.schedules.index')->with('success', 'Đã xóa lịch trực!');
+    }
+
+    private function saveSchedule(array $data, ?DoctorSchedule $schedule = null): bool
+    {
+        return Appointment::withDoctorScheduleLock([$data['doctor_id'], $schedule?->doctor_id], function () use ($data, $schedule) {
+            $query = DoctorSchedule::where('doctor_id', $data['doctor_id'])->whereDate('date', $data['date'])
+                ->where(function ($shift) use ($data) {
+                    $shift->where('shift', $data['shift'])->orWhere(function ($overlap) use ($data) {
+                        $overlap->where('start_time', '<', $data['end_time'] . ':00')
+                            ->where('end_time', '>', $data['start_time'] . ':00');
+                    });
+                });
+            if ($schedule) {
+                $query->whereKeyNot($schedule->id);
+            }
+            if ($query->exists()) {
+                return false;
+            }
+
+            ($schedule ?? new DoctorSchedule())->fill($data)->save();
+
+            return true;
+        });
     }
 }

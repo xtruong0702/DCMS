@@ -6,7 +6,6 @@ use Illuminate\Http\Request;
 use App\Models\User;
 use App\Models\Patient;
 use App\Models\Role;
-use App\Traits\EnsuresClinicDataSeeded;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Auth;
@@ -18,7 +17,6 @@ use App\Models\SystemSetting;
 
 class PatientAuthController extends Controller
 {
-    use EnsuresClinicDataSeeded;
     public function showRegister()
     {
         return view('patient.auth.register');
@@ -90,15 +88,11 @@ class PatientAuthController extends Controller
 
     public function showLogin()
     {
-        $this->ensureClinicData();
-
         return view('patient.auth.login');
     }
 
     public function login(Request $request)
     {
-        $this->ensureClinicData();
-
         $credentials = $request->validate([
             'login' => 'required|string',
             'password' => 'required|string',
@@ -282,7 +276,7 @@ class PatientAuthController extends Controller
             $q->whereRaw('LOWER(name) = ?', ['patient']);
         })->find($userId);
 
-        if (!$user) {
+        if (!$user || !$user->is_active) {
             session()->forget(['patient_reset_user_id', 'patient_reset_identity', 'patient_reset_otp', 'patient_reset_expires_at', 'patient_reset_attempts']);
             return redirect()->route('patient.password.request')->withErrors([
                 'login' => 'Không tìm thấy tài khoản bệnh nhân hợp lệ.',
@@ -336,7 +330,7 @@ class PatientAuthController extends Controller
                     ]);
 
                 $json = $response->json();
-                if ($response->successful() && (!is_array($json) || ($json['success'] ?? true) === true)) {
+                if ($response->successful() && is_array($json) && ($json['success'] ?? false) === true) {
                     return true;
                 }
 
@@ -403,6 +397,10 @@ class PatientAuthController extends Controller
             } catch (\Throwable $e) {
                 Log::warning('Resend API gửi OTP lỗi: ' . $e->getMessage());
             }
+        }
+
+        if (app()->isProduction() && in_array(config('mail.default'), ['array', 'log'], true)) {
+            return false;
         }
 
         try {

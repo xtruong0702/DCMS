@@ -71,9 +71,11 @@
                                 {{ $priceService ? number_format((float) $priceService->price, 0, ',', '.') . ' đ ' . $item['priceUnit'] : 'Liên hệ phòng khám' }}
                             </span>
                         </div>
-                        <a href="{{ route('public.booking', ['service_id' => $priceService?->id]) }}" class="btn-press btn-clinic-primary px-3 py-1.5 rounded-lg text-xs shrink-0">
-                            Đặt Lịch
-                        </a>
+                        @if($priceService)
+                            <a href="{{ route('public.booking', ['service_id' => $priceService->id]) }}" class="btn-press btn-clinic-primary px-3 py-1.5 rounded-lg text-xs shrink-0">
+                                Đặt Lịch
+                            </a>
+                        @endif
                     </div>
                 </div>
             @endforeach

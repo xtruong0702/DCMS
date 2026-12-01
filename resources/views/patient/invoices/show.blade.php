@@ -21,8 +21,9 @@
         $rawAccName = $settings['bank_account_name'] ?? '';
 
         $bankId = !empty($rawBankId) ? strtoupper(trim($rawBankId)) : 'MB';
-        $accountNo = !empty($rawAccNo) ? trim($rawAccNo) : '1626262696969';
-        $accountName = !empty($rawAccName) ? trim($rawAccName) : 'PHAM XUAN TRUONG';
+        $accountNo = trim($rawAccNo);
+        $accountName = trim($rawAccName);
+        $hasBankDetails = $rawBankId && $accountNo && $accountName;
         $bankLabels = ['MB' => 'MBBank (MB)', 'TCB' => 'Techcombank (TCB)', 'VCB' => 'Vietcombank (VCB)', 'ACB' => 'ACB'];
         $bankDisplayName = $bankLabels[$bankId] ?? $bankId;
 
@@ -129,7 +130,7 @@
 
             <div class="flex flex-col md:flex-row justify-between items-start gap-8 pt-4 border-t border-gray-100">
                 <div class="w-full md:w-1/2 space-y-4">
-                    @if($invoice->status !== 'paid' && $invoice->status !== 'cancelled')
+                    @if($invoice->status === 'unpaid' && $hasBankDetails && $remainingAmount > 0)
                         @if($paidAmount > 0)
                             <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 space-y-1">
                                 <p class="font-bold text-amber-800">⚠️ Hóa đơn đã thanh toán một phần</p>
@@ -179,6 +180,8 @@
                                 </p>
                             </div>
                         </div>
+                    @elseif($invoice->status === 'unpaid')
+                        <p class="text-sm text-slate-600">Thông tin chuyển khoản chưa khả dụng. Vui lòng liên hệ lễ tân để thanh toán.</p>
                     @else
                         <div class="bg-rose-50 border border-rose-200 p-4 rounded-xl text-rose-800 text-xs font-medium">
                             Hóa đơn này đã bị hủy bỏ. Mọi thắc mắc vui lòng liên hệ Hotline {{ $clinicSettings['clinic_hotline'] }}.
@@ -204,7 +207,7 @@
                         <span class="font-bold">{{ number_format($invoice->total_amount, 0, ',', '.') }} đ</span>
                     </div>
                     <div class="flex justify-between text-slate-600 font-medium text-sm">
-                        <span>Thuế VAT ({{ (isset($settings['vat_percentage']) && $settings['vat_percentage'] !== '' && is_numeric($settings['vat_percentage'])) ? $settings['vat_percentage'] : 10 }}%):</span>
+                        <span>Thuế VAT ({{ $invoice->recordedVatRate() }}%):</span>
                         <span>+{{ number_format($invoice->vat_amount, 0, ',', '.') }} đ</span>
                     </div>
                     @if($invoice->discount > 0)
@@ -233,7 +236,7 @@
     </div>
 </div>
 
-@if($invoice->status !== 'paid' && $invoice->status !== 'cancelled')
+@if($invoice->status === 'unpaid' && $hasBankDetails && $remainingAmount > 0)
 <!-- Modal Thông báo Thanh toán thành công -->
 <div id="payment-success-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs hidden">
     <div class="bg-white rounded-3xl p-8 max-w-sm w-full mx-4 shadow-2xl text-center transform transition-all">

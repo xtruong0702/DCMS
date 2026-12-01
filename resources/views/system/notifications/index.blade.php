@@ -241,7 +241,7 @@
                 <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-white">
                     <div class="flex items-center gap-2">
                         <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
-                        <h3 class="font-bold text-slate-900 text-sm">Yêu cầu tư vấn từ Website ({{ ($contactInquiries ?? collect())->where('status', 'pending')->count() }} chờ gọi)</h3>
+                        <h3 class="font-bold text-slate-900 text-sm">Yêu cầu tư vấn từ Website ({{ $pendingInquiryCount }} chờ gọi)</h3>
                     </div>
                     <span class="text-[11px] font-semibold bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full">Website</span>
                 </div>
@@ -288,6 +288,7 @@
                         <div class="p-6 text-center text-xs text-slate-400">Hiện không có yêu cầu tư vấn nào từ Website.</div>
                     @endforelse
                 </div>
+                <div class="p-4">{{ $contactInquiries->links() }}</div>
             </div>
         @endif
 

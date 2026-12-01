@@ -6,6 +6,7 @@ use App\Http\Requests\ProfileUpdateRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\View\View;
 
@@ -32,7 +33,11 @@ class ProfileController extends Controller
             $request->user()->email_verified_at = null;
         }
 
-        $request->user()->save();
+        DB::transaction(function () use ($request) {
+            $user = $request->user();
+            $user->save();
+            $user->patient()->update(['name' => $user->name, 'email' => $user->email]);
+        });
 
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
     }
@@ -47,6 +52,12 @@ class ProfileController extends Controller
         ]);
 
         $user = $request->user();
+
+        if (strtolower($user->role?->name ?? '') === 'admin') {
+            return back()->withErrors([
+                'password' => 'Quản trị viên không thể tự xóa tài khoản đang đăng nhập.',
+            ], 'userDeletion');
+        }
 
         Auth::logout();
 

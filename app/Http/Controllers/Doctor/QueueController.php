@@ -19,11 +19,11 @@ class QueueController extends Controller
         $doctorId = $doctor->id;
 
         // Bệnh nhân đang khám (hiển thị mọi ca đang in_progress của bác sĩ này, kể cả check-in sớm)
-        $inProgressAppointment = Appointment::with(['patient', 'service'])
+        $inProgressAppointments = Appointment::with(['patient', 'service'])
             ->where('doctor_id', $doctorId)
             ->where('status', 'in_progress')
             ->orderBy('updated_at', 'desc')
-            ->first();
+            ->get();
 
         // Danh sách đang chờ vào khám (status = waiting: của bác sĩ này hoặc chưa phân bác sĩ, không giới hạn chỉ ngày hôm nay)
         $waitingList = Appointment::with(['patient', 'service'])
@@ -59,7 +59,7 @@ class QueueController extends Controller
 
         return view('doctor.queue.index', compact(
             'doctor',
-            'inProgressAppointment',
+            'inProgressAppointments',
             'waitingList',
             'confirmedList',
             'completedList'

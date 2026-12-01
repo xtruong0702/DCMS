@@ -79,6 +79,11 @@ class InvoiceItemCatalog
                     "items.{$index}.medicine_id" => 'Thuốc không tồn tại trong danh mục.',
                 ]);
             }
+            if ($medicine->expiry_date && \Illuminate\Support\Carbon::parse($medicine->expiry_date)->lt(today())) {
+                throw ValidationException::withMessages([
+                    "items.{$index}.medicine_id" => 'Thuốc đã hết hạn sử dụng.',
+                ]);
+            }
 
             $unitPrice = (float) $medicine->price;
             $unit = $medicine->unit ?: 'Đơn vị';

@@ -35,4 +35,14 @@ class Patient extends Model
     {
         return $this->attributes['name'] ?? $this->attributes['full_name'] ?? null;
     }
+
+    public static function phoneInUse(string $phone, ?int $exceptId = null): bool
+    {
+        $digits = preg_replace('/\D+/', '', $phone);
+
+        return self::whereNotNull('phone')->when($exceptId, fn ($query) => $query->whereKeyNot($exceptId))
+            ->select(['id', 'phone'])->cursor()->contains(
+                fn (Patient $patient) => preg_replace('/\D+/', '', $patient->phone) === $digits
+            );
+    }
 }

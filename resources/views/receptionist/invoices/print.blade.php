@@ -32,12 +32,12 @@
 <body class="bg-gray-100 p-4 md:p-8">
     @php
         $rawBankId = $settings['bank_id'] ?? ($clinicSettings['bank_id'] ?? 'MB');
-        $rawAccNo = $settings['bank_account_no'] ?? ($clinicSettings['bank_account_no'] ?? '1626262696969');
-        $rawAccName = $settings['bank_account_name'] ?? ($clinicSettings['bank_account_name'] ?? 'PHAM XUAN TRUONG');
+        $rawAccNo = $settings['bank_account_no'] ?? '';
+        $rawAccName = $settings['bank_account_name'] ?? '';
 
         $bankId = !empty($rawBankId) ? strtoupper(trim($rawBankId)) : 'MB';
-        $accountNo = !empty($rawAccNo) ? trim($rawAccNo) : '1626262696969';
-        $accountName = !empty($rawAccName) ? trim($rawAccName) : 'PHAM XUAN TRUONG';
+        $accountNo = trim($rawAccNo);
+        $accountName = trim($rawAccName);
         $bankLabels = ['MB' => 'MBBank (MB)', 'TCB' => 'Techcombank (TCB)', 'VCB' => 'Vietcombank (VCB)', 'ICB' => 'VietinBank (CTG)', 'BIDV' => 'BIDV', 'ACB' => 'ACB', 'TPB' => 'TPBank (TPB)', 'VPB' => 'VPBank (VPB)'];
         $bankDisplayName = $bankLabels[$bankId] ?? $bankId;
 
@@ -146,6 +146,7 @@
                             <th class="py-1 pr-2">Tên thuốc</th>
                             <th class="py-1 px-2 text-center">SL</th>
                             <th class="py-1 px-2">Liều dùng</th>
+                                    <th class="py-1 px-2">Sáng / Trưa / Chiều / Tối</th>
                             <th class="py-1 pl-2">Cách uống</th>
                         </tr>
                     </thead>
@@ -155,18 +156,23 @@
                                 <td class="py-1.5 pr-2 font-bold text-gray-900">{{ $pItem->medicine_name }}</td>
                                 <td class="py-1.5 px-2 text-center font-bold">{{ $pItem->quantity }}</td>
                                 <td class="py-1.5 px-2">{{ $pItem->dosage ?: '---' }}</td>
+                                <td class="py-1.5 px-2">{{ $pItem->usage_morning ?: '—' }} / {{ $pItem->usage_noon ?: '—' }} / {{ $pItem->usage_evening ?: '—' }} / {{ $pItem->usage_night ?: '—' }}</td>
                                 <td class="py-1.5 pl-2">{{ $pItem->instructions ?: '---' }}</td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
-                @if(!empty($printPrescription->notes))
-                    <p class="mt-2 pt-1.5 border-t border-gray-200 text-gray-700"><strong>Lời dặn của Bác sĩ:</strong> {{ $printPrescription->notes }}</p>
+                @if($printPrescription->note)
+                    <p class="mt-2 pt-1.5 border-t border-gray-200 text-gray-700"><strong>Lời dặn của Bác sĩ:</strong> {{ $printPrescription->note }}</p>
+                @endif
+                @if($printPrescription->follow_up_date)
+                    <p class="mt-2 text-gray-700"><strong>Tái khám:</strong> {{ \Illuminate\Support\Carbon::parse($printPrescription->follow_up_date)->format('d/m/Y') }}</p>
                 @endif
             </div>
         @endif
         <div class="flex justify-between items-start pt-2 border-t-2 border-gray-800 gap-6">
             <!-- VietQR (nếu chưa thanh toán hoặc để khách tra cứu) -->
+            @if($invoice->status === 'unpaid' && $remainingAmount > 0 && $rawBankId && $rawAccNo && $rawAccName)
             <div class="w-1/2 flex items-center gap-3">
                 <div class="p-1.5 border border-gray-300 rounded-lg inline-block bg-white shadow-sm">
                     <img src="{{ $vietQrUrl }}" alt="VietQR" class="w-28 h-28 object-contain">
@@ -179,6 +185,7 @@
                     <p>Nội dung: <span class="font-mono font-bold text-indigo-700">{{ $transferContent }}</span></p>
                 </div>
             </div>
+            @endif
 
             @php
                 $medicineSubtotal = $invoice->details->filter(fn($d) => str_starts_with(mb_strtolower($d->item_name), 'thuốc') || str_contains(mb_strtolower($d->item_name), 'gói thuốc'))->sum('total_price');
@@ -205,7 +212,7 @@
                 </div>
                 @endif
                 <div class="flex justify-between text-gray-600">
-                    <span>Thuế VAT ({{ (!empty($settings['vat_percentage']) && floatval($settings['vat_percentage']) > 0) ? $settings['vat_percentage'] : 10 }}%):</span>
+                    <span>Thuế VAT ({{ $invoice->recordedVatRate() }}%):</span>
                     <span class="font-semibold">+ {{ number_format($invoice->vat_amount, 0, ',', '.') }} đ</span>
                 </div>
                 <div class="flex justify-between text-sm font-black text-gray-900 pt-2 border-t border-gray-300">
