@@ -65,22 +65,37 @@ class AppServiceProvider extends ServiceProvider
             URL::forceScheme('https');
         }
 
-        // Tự động nạp dữ liệu phòng khám (Bác sĩ, Admin, Lễ tân, Bệnh nhân mẫu) nếu DB đang trống
+        // Tự động nạp dữ liệu phòng khám (Bác sĩ, Admin, Lễ tân, Bệnh nhân mẫu) CHỈ KHI database trống hoàn toàn
         if (!$this->app->runningInConsole() && !$this->app->environment('testing')) {
             try {
-                if (!\Illuminate\Support\Facades\Cache::get('dcms_auto_seeded_v1')) {
-                    if (
-                        !\Illuminate\Support\Facades\Schema::hasTable('doctors')
-                        || !\Illuminate\Support\Facades\Schema::hasTable('users')
-                        || \App\Models\Doctor::count() === 0
-                        || !\App\Models\User::where('email', 'admin@smile.com')->exists()
-                    ) {
+                $alreadyBootstrapped = false;
+                try {
+                    $alreadyBootstrapped = (bool) \Illuminate\Support\Facades\Cache::get('dcms_auto_seeded_v2');
+                } catch (\Throwable $cacheException) {
+                    $alreadyBootstrapped = false;
+                }
+
+                if (!$alreadyBootstrapped) {
+                    $hasUsersTable = \Illuminate\Support\Facades\Schema::hasTable('users');
+                    $hasDoctorsTable = \Illuminate\Support\Facades\Schema::hasTable('doctors');
+
+                    if (!$hasUsersTable || !$hasDoctorsTable) {
                         \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+                        $hasUsersTable = \Illuminate\Support\Facades\Schema::hasTable('users');
+                        $hasDoctorsTable = \Illuminate\Support\Facades\Schema::hasTable('doctors');
+                    }
+
+                    // Chỉ seed khi cả bảng users lẫn doctors đều rỗng để KHÔNG BAO GIỜ ghi đè DB đã có dữ liệu
+                    if ($hasUsersTable && $hasDoctorsTable && \App\Models\User::count() === 0 && \App\Models\Doctor::count() === 0) {
                         \Illuminate\Support\Facades\Artisan::call('db:seed', ['--force' => true]);
                     }
 
-                    if (\Illuminate\Support\Facades\Schema::hasTable('doctors') && \App\Models\Doctor::count() > 0) {
-                        \Illuminate\Support\Facades\Cache::put('dcms_auto_seeded_v1', true, now()->addDay());
+                    if ($hasUsersTable && \App\Models\User::count() > 0) {
+                        try {
+                            \Illuminate\Support\Facades\Cache::put('dcms_auto_seeded_v2', true, now()->addDay());
+                        } catch (\Throwable $cacheException) {
+                            // Bỏ qua nếu bảng cache chưa sẵn sàng
+                        }
                     }
                 }
             } catch (\Throwable $e) {

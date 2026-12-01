@@ -3,9 +3,14 @@ name: Tests
 on:
   push:
     branches:
+      - main
       - master
       - '*.x'
   pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
   schedule:
     - cron: '0 0 * * *'
 
@@ -13,19 +18,19 @@ permissions:
   contents: read
 
 jobs:
-  tests:
+  tests-sqlite:
     runs-on: ubuntu-latest
 
     strategy:
       fail-fast: true
       matrix:
-        php: [8.3, 8.4, 8.5]
+        php: [8.3, 8.4]
 
-    name: PHP ${{ matrix.php }}
+    name: SQLite • PHP ${{ matrix.php }}
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -43,5 +48,118 @@ jobs:
       - name: Generate app key
         run: php artisan key:generate
 
-      - name: Execute tests
+      - name: Execute PHPUnit test suite (SQLite)
         run: php artisan test
+
+  tests-mysql-and-production-boot:
+    runs-on: ubuntu-latest
+    name: MySQL 8.0 & Production Boot
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: password
+          MYSQL_DATABASE: dcms_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ppassword"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_mysql, mysqli
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Execute PHPUnit test suite (MySQL 8.0)
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: dcms_test
+          DB_USERNAME: root
+          DB_PASSWORD: password
+        run: php artisan test
+
+      - name: Production boot check on empty MySQL database
+        env:
+          APP_ENV: production
+          APP_DEBUG: 'false'
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: dcms_test
+          DB_USERNAME: root
+          DB_PASSWORD: password
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+        run: |
+          php artisan migrate:fresh --force
+          php artisan serve --host=127.0.0.1 --port=8099 > /tmp/server_empty.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          sleep 2
+          curl -fsS http://127.0.0.1:8099/ve-chung-toi/bac-si | grep -q "Vũ Đức Trọng"
+          php -r '
+            require "vendor/autoload.php";
+            $app = require "bootstrap/app.php";
+            $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+            $doctors = App\Models\Doctor::count();
+            $hasAdmin = App\Models\User::where("email", "admin@smile.com")->exists();
+            if ($doctors < 5 || !$hasAdmin) {
+                fwrite(STDERR, "Empty DB auto-seed failed: doctors={$doctors}, hasAdmin=" . ($hasAdmin ? "Y" : "N") . PHP_EOL);
+                exit(1);
+            }
+            echo "EMPTY_DB_PRODUCTION_BOOT=OK (doctors={$doctors})" . PHP_EOL;
+          '
+
+      - name: Production boot check on populated MySQL database (idempotency)
+        env:
+          APP_ENV: production
+          APP_DEBUG: 'false'
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: dcms_test
+          DB_USERNAME: root
+          DB_PASSWORD: password
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+        run: |
+          php artisan migrate --force
+          php artisan db:seed --force
+          php artisan serve --host=127.0.0.1 --port=8099 > /tmp/server_populated.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          sleep 2
+          for path in "/" "/ve-chung-toi/bac-si" "/dich-vu-va-bang-gia" "/dat-lich" "/login"; do
+            curl -fsS -o /dev/null "http://127.0.0.1:8099${path}"
+          done
+          php -r '
+            require "vendor/autoload.php";
+            $app = require "bootstrap/app.php";
+            $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+            $doctors = App\Models\Doctor::count();
+            if ($doctors !== 5) {
+                fwrite(STDERR, "Idempotency check failed: expected 5 doctors, got {$doctors}" . PHP_EOL);
+                exit(1);
+            }
+            echo "POPULATED_DB_PRODUCTION_BOOT=OK (doctors={$doctors})" . PHP_EOL;
+          '

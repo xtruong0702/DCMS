@@ -87,20 +87,28 @@ class AppointmentController extends Controller
             ]);
         }
 
+        $duration = Appointment::resolveDurationMinutes($request->service_id);
         $conflict = Appointment::withDoctorScheduleLock(
             $request->doctor_id ? (int) $request->doctor_id : null,
-            function () use ($request, $parsedTime, $dateTime, $status) {
-                if ($request->doctor_id && in_array($status, ['pending', 'confirmed', 'waiting', 'in_progress'])) {
-                    if (!Doctor::canTakeAppointments((int) $request->doctor_id)) {
-                        return ['unavailable' => true];
+            function () use ($request, $parsedTime, $dateTime, $status, $duration) {
+                if (in_array($status, ['pending', 'confirmed', 'waiting', 'in_progress'], true)) {
+                    if ($request->doctor_id) {
+                        if (!Doctor::canTakeAppointments((int) $request->doctor_id)) {
+                            return ['unavailable' => true];
+                        }
+                        $conflict = Appointment::findDoctorConflict(
+                            (int) $request->doctor_id,
+                            $parsedTime,
+                            $request->filled('service_id') ? (int) $request->service_id : null
+                        );
+                        if ($conflict) {
+                            return $conflict;
+                        }
                     }
-                    $conflict = Appointment::findDoctorConflict(
-                        (int) $request->doctor_id,
-                        $parsedTime,
-                        $request->filled('service_id') ? (int) $request->service_id : null
-                    );
-                    if ($conflict) {
-                        return $conflict;
+
+                    Patient::whereKey((int) $request->patient_id)->lockForUpdate()->firstOrFail();
+                    if (Appointment::hasPatientOverlap((int) $request->patient_id, $parsedTime, $duration)) {
+                        return ['patient_overlap' => true];
                     }
                 }
 
@@ -118,6 +126,9 @@ class AppointmentController extends Controller
 
         if (!empty($conflict['unavailable'])) {
             return back()->withInput()->withErrors(['doctor_id' => 'Bác sĩ đã chọn hiện không nhận lịch.']);
+        }
+        if (!empty($conflict['patient_overlap'])) {
+            return back()->withInput()->withErrors(['appointment_time' => 'Bệnh nhân đã có lịch hẹn trùng khung giờ này.']);
         }
         if ($conflict) {
             return back()->withInput()->withErrors([
@@ -198,18 +209,27 @@ class AppointmentController extends Controller
                         return ['invalid_time' => true];
                     }
                 }
-                if ($isChangingDoctorOrTime && $targetDoctorId && $targetTime && in_array($request->status, ['pending', 'confirmed', 'waiting', 'in_progress'])) {
-                    if (!Doctor::canTakeAppointments((int) $targetDoctorId)) {
-                        return ['unavailable' => true];
+                if ($isChangingDoctorOrTime && $targetTime && in_array($request->status, ['pending', 'confirmed', 'waiting', 'in_progress'], true)) {
+                    if ($targetDoctorId) {
+                        if (!Doctor::canTakeAppointments((int) $targetDoctorId)) {
+                            return ['unavailable' => true];
+                        }
+                        $conflict = Appointment::findDoctorConflict(
+                            (int) $targetDoctorId,
+                            $targetTime,
+                            $targetServiceId ? (int) $targetServiceId : null,
+                            $appointment->id
+                        );
+                        if ($conflict) {
+                            return $conflict;
+                        }
                     }
-                    $conflict = Appointment::findDoctorConflict(
-                        (int) $targetDoctorId,
-                        $targetTime,
-                        $targetServiceId ? (int) $targetServiceId : null,
-                        $appointment->id
-                    );
-                    if ($conflict) {
-                        return $conflict;
+
+                    $targetDuration = (int) $targetServiceId === (int) $appointment->service_id
+                        ? $appointment->scheduledDuration() : Appointment::resolveDurationMinutes($targetServiceId);
+                    Patient::whereKey((int) $appointment->patient_id)->lockForUpdate()->firstOrFail();
+                    if (Appointment::hasPatientOverlap((int) $appointment->patient_id, $targetTime, $targetDuration, $appointment->id)) {
+                        return ['patient_overlap' => true];
                     }
                 }
 
@@ -229,6 +249,9 @@ class AppointmentController extends Controller
         }
         if (!empty($conflict['unavailable'])) {
             return back()->withInput()->withErrors(['doctor_id' => 'Bác sĩ đã chọn hiện không nhận lịch.']);
+        }
+        if (!empty($conflict['patient_overlap'])) {
+            return back()->withInput()->withErrors(['appointment_time' => 'Bệnh nhân đã có lịch hẹn trùng khung giờ này.']);
         }
         if ($conflict) {
             return back()->withInput()->withErrors([
