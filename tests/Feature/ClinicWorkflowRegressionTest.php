@@ -49,8 +49,15 @@ class ClinicWorkflowRegressionTest extends TestCase
         $this->travelTo(today()->setTime(9, 0));
         $visitAt = today()->addDay()->setTime(10, 0);
         $this->actingAs($p)->get('/dat-lich')->assertOk();
-        $this->post('/dat-lich', ['name' => $patient->name, 'phone' => $patient->phone, 'doctor_id' => $doctor->id, 'service_id' => $service->id, 'appointment_time' => $visitAt->toDateTimeString()])->assertSessionHas('success');
+        $this->post('/dat-lich', ['name' => $patient->name, 'phone' => $patient->phone, 'doctor_id' => $doctor->id, 'service_id' => $service->id, 'appointment_time' => $visitAt->toDateTimeString()])
+            ->assertRedirect(route('public.booking') . '#booking-success');
         $visit = $patient->appointments()->sole();
+        $this->assertSame('pending', $visit->status);
+        $this->get(route('public.booking'))->assertOk()
+            ->assertSee('Đặt lịch thành công!')
+            ->assertSee('10:00 ngày ' . $visitAt->format('d/m/Y'))
+            ->assertSee('đang chờ xác nhận')
+            ->assertSee('Xem lịch hẹn của tôi');
         $this->actingAs($staff)->patch(route('receptionist.appointments.update', $visit), ['status' => 'confirmed'])->assertSessionHas('success');
         $this->travelTo($visitAt);
         $this->patch(route('receptionist.appointments.checkin', $visit))->assertSessionHas('success');

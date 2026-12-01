@@ -302,7 +302,9 @@ class PublicController extends Controller
             ]);
         }
 
-        return redirect()->route('public.booking')->with('success', 'Đặt lịch thành công! Phòng khám sẽ liên hệ lại để xác nhận với bạn sớm nhất.');
+        return redirect()->to(route('public.booking') . '#booking-success')
+            ->with('success', 'Đặt lịch thành công!')
+            ->with('booking_success_time', $parsedTime->format('H:i') . ' ngày ' . $parsedTime->format('d/m/Y'));
     }
 
     public function lookup(Request $request)

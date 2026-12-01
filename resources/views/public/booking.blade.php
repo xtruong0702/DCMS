@@ -22,6 +22,19 @@
 <!-- Form & Quy Trình -->
 <section class="py-12 sm:py-16 bg-slate-50">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        @if(session('booking_success_time'))
+            <div id="booking-success" role="status" class="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-500/15 text-emerald-800 flex items-start gap-3" style="scroll-margin-top: 6rem">
+                <span aria-hidden="true" class="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">✓</span>
+                <div class="space-y-1">
+                    <h2 class="text-sm font-bold">{{ session('success') }}</h2>
+                    <p class="text-sm">Lịch khám lúc <strong>{{ session('booking_success_time') }}</strong> đang chờ xác nhận. Phòng khám sẽ liên hệ với bạn.</p>
+                    @if(strtolower(auth()->user()?->role?->name ?? '') === 'patient')
+                        <a href="{{ route('patient.appointments') }}" class="inline-block text-sm font-semibold underline">Xem lịch hẹn của tôi</a>
+                    @endif
+                </div>
+            </div>
+        @endif
+
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
             <!-- Form đặt lịch (7 cột) -->
@@ -46,7 +59,7 @@
                     </p>
                 </div>
 
-                @if(session('success'))
+                @if(session('success') && !session('booking_success_time'))
                     <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-500/15 text-emerald-800 text-xs font-semibold flex items-center gap-3">
                         <span class="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">✓</span>
                         <span>{{ session('success') }}</span>
