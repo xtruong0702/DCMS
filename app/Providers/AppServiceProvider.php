@@ -64,5 +64,26 @@ class AppServiceProvider extends ServiceProvider
         if (!$isLocalhost) {
             URL::forceScheme('https');
         }
+
+        // Tự động nạp dữ liệu phòng khám (Bác sĩ, Admin, Lễ tân, Bệnh nhân mẫu) nếu DB đang trống
+        if (!$this->app->runningInConsole() && !$this->app->environment('testing')) {
+            try {
+                if (!\Illuminate\Support\Facades\Cache::get('dcms_auto_seeded_v1')) {
+                    if (
+                        \Illuminate\Support\Facades\Schema::hasTable('doctors')
+                        && \Illuminate\Support\Facades\Schema::hasTable('users')
+                        && (\App\Models\Doctor::count() === 0 || !\App\Models\User::where('email', 'admin@smile.com')->exists())
+                    ) {
+                        \Illuminate\Support\Facades\Artisan::call('db:seed', ['--force' => true]);
+                    }
+
+                    if (\Illuminate\Support\Facades\Schema::hasTable('doctors') && \App\Models\Doctor::count() > 0) {
+                        \Illuminate\Support\Facades\Cache::put('dcms_auto_seeded_v1', true, now()->addDay());
+                    }
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Auto-seed skipped: ' . $e->getMessage());
+            }
+        }
     }
 }
